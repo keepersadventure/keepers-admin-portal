@@ -3,6 +3,7 @@ const { query, withTransaction } = require('../config/db');
 const { AppError } = require('../utils/AppError');
 const { writeAudit } = require('./auditService');
 const { loadAuthContext } = require('../middleware/auth');
+const { usernameCandidate, usernameFromEmail } = require('../utils/username');
 const {
   resolveSignupLevelCode,
   formatLevel,
@@ -43,6 +44,31 @@ async function listSignupLevels() {
 async function getRoleByCode(code) {
   const res = await query(`SELECT * FROM roles WHERE code = $1`, [code]);
   return res.rows[0] || null;
+}
+
+async function isUsernameTaken(handle) {
+  const existing = await query(
+    `SELECT id FROM member_profiles WHERE lower(username) = lower($1)`,
+    [handle],
+  );
+  return existing.rowCount > 0;
+}
+
+async function allocateUniqueUsername(preferred, email) {
+  const base = preferred || usernameFromEmail(email);
+  for (let attempt = 1; attempt <= 999; attempt += 1) {
+    const candidate = usernameCandidate(base, attempt);
+    if (!(await isUsernameTaken(candidate))) {
+      return candidate;
+    }
+  }
+  return usernameCandidate(`${usernameFromEmail(email)}${Date.now().toString(36)}`, 1);
+}
+
+function isUniqueViolation(err, field) {
+  if (err?.code !== '23505') return false;
+  const haystack = `${err.constraint || ''} ${err.detail || ''} ${err.message || ''}`.toLowerCase();
+  return haystack.includes(field);
 }
 
 async function signup(payload, req) {
@@ -89,14 +115,6 @@ async function signup(payload, req) {
     );
   }
 
-  const existingUsername = await query(
-    `SELECT id FROM member_profiles WHERE lower(username) = lower($1)`,
-    [username],
-  );
-  if (existingUsername.rowCount > 0) {
-    throw new AppError(409, 'USERNAME_TAKEN', 'Username is already taken');
-  }
-
   const existingEmail = await query(
     `SELECT id FROM member_profiles WHERE lower(email) = lower($1) AND deleted_at IS NULL`,
     [email],
@@ -108,6 +126,12 @@ async function signup(payload, req) {
       'An account with this email already exists. Sign in or reset your password.',
     );
   }
+
+  // Names are not unique. Signup usernames are internal handles, so collisions get a suffix.
+  let allocatedUsername = await allocateUniqueUsername(
+    username || usernameFromEmail(email),
+    email,
+  );
 
   const startingLevel = await getMembershipLevelByCode(levelResolution.code);
   if (!startingLevel) {
@@ -126,7 +150,7 @@ async function signup(payload, req) {
     user_metadata: {
       first_name: firstName,
       last_name: lastName,
-      username,
+      username: allocatedUsername,
     },
   });
 
@@ -144,7 +168,7 @@ async function signup(payload, req) {
 
   const userId = created.user.id;
 
-  try {
+  const insertSignupProfile = async (handle) => {
     await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO member_profiles (
@@ -155,7 +179,7 @@ async function signup(payload, req) {
           userId,
           firstName,
           lastName,
-          username,
+          handle,
           email.toLowerCase(),
           phone || null,
           nationality || null,
@@ -218,9 +242,40 @@ async function signup(payload, req) {
         );
       }
     });
+  };
+
+  try {
+    await insertSignupProfile(allocatedUsername);
   } catch (err) {
-    await admin.auth.admin.deleteUser(userId);
-    throw err;
+    if (isUniqueViolation(err, 'username')) {
+      allocatedUsername = await allocateUniqueUsername(
+        `${allocatedUsername}${Date.now().toString(36)}`,
+        email,
+      );
+      try {
+        await insertSignupProfile(allocatedUsername);
+      } catch (retryErr) {
+        await admin.auth.admin.deleteUser(userId);
+        if (isUniqueViolation(retryErr, 'email')) {
+          throw new AppError(
+            409,
+            'EMAIL_TAKEN',
+            'An account with this email already exists. Sign in or reset your password.',
+          );
+        }
+        throw retryErr;
+      }
+    } else {
+      await admin.auth.admin.deleteUser(userId);
+      if (isUniqueViolation(err, 'email')) {
+        throw new AppError(
+          409,
+          'EMAIL_TAKEN',
+          'An account with this email already exists. Sign in or reset your password.',
+        );
+      }
+      throw err;
+    }
   }
 
   await writeAudit({
@@ -230,23 +285,31 @@ async function signup(payload, req) {
     entityId: userId,
     metadata: {
       email,
-      username,
+      username: allocatedUsername,
       status: 'pending',
       membershipLevelCode: startingLevel.code,
     },
     req,
   });
 
-  // Branded mail in background — never block signup HTTP response on SMTP.
+  // Branded under-approval mail — never block or fail signup on SMTP.
   try {
-    const mail = buildSignupReceivedEmail({ memberName: firstName });
-    queueOutboundEmail({
-      to: email,
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-      tags: { type: 'signup_received' },
-    });
+    const emailService = require('./emailService');
+    const queued = await emailService.enqueueSignupReceivedEmail(userId);
+    if (!queued?.queued && queued?.reason !== 'already_sent') {
+      const memberName = `${firstName || ''} ${lastName || ''}`.trim() || firstName;
+      const mail = buildSignupReceivedEmail({
+        memberName,
+        logoUrl: require('../config/env').env.emailLogoUrl,
+      });
+      queueOutboundEmail({
+        to: email,
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+        tags: { type: 'signup_received' },
+      });
+    }
   } catch (err) {
     console.warn('[email] signup received queue error:', err?.message || 'unknown');
   }
@@ -571,229 +634,36 @@ async function setPasswordWithRecoveryToken(accessToken, nextPassword) {
 }
 
 /**
- * Shared permanent self-delete pipeline used by:
+ * Shared permanent delete pipeline used by:
  * - authenticated in-app delete (password reauth)
  * - public web delete after email ownership verification
+ * - admin permanent delete
  *
- * Scrubs PII, soft-deletes the profile row (retained for club history),
- * removes Auth credentials. Does not invent a retention TTL — history stays.
+ * All paths delegate to the centralized account deletion service.
  */
 async function executeAccountDeletion(userId, req, meta = {}) {
-  const admin = getAdminClient();
-  if (!admin) {
-    throw new AppError(503, 'AUTH_NOT_CONFIGURED', 'Supabase Auth is not configured');
-  }
-
-  // Soft-delete profile and scrub PII before removing auth user
-  await withTransaction(async (client) => {
-    await client.query(
-      `UPDATE member_profiles SET
-         deleted_at = NOW(),
-         status = 'suspended',
-         email = $2,
-         phone = NULL,
-         avatar_url = NULL,
-         first_name = 'Deleted',
-         last_name = 'Member',
-         username = $3,
-         approved_by = CASE WHEN approved_by = $1 THEN NULL ELSE approved_by END,
-         rejected_by = CASE WHEN rejected_by = $1 THEN NULL ELSE rejected_by END,
-         suspended_by = CASE WHEN suspended_by = $1 THEN NULL ELSE suspended_by END
-       WHERE id = $1`,
-      [userId, `deleted+${userId}@keepers.invalid`, `deleted_${userId.slice(0, 8)}`],
-    );
-    await client.query(
-      `UPDATE vehicles SET deleted_at = NOW(), image_url = NULL WHERE user_id = $1`,
-      [userId],
-    );
-    await client.query(`DELETE FROM social_links WHERE user_id = $1`, [userId]);
-    await client.query(`DELETE FROM emergency_contacts WHERE user_id = $1`, [userId]);
-    await client.query(`DELETE FROM notification_preferences WHERE user_id = $1`, [userId]);
-    await client.query(`DELETE FROM notifications WHERE user_id = $1`, [userId]);
-    await client.query(`DELETE FROM user_roles WHERE user_id = $1`, [userId]);
-    await client.query(`DELETE FROM device_tokens WHERE user_id = $1`, [userId]);
-    await client.query(
-      `UPDATE trip_registrations SET status = 'cancelled', cancelled_at = NOW(), updated_at = NOW()
-       WHERE user_id = $1 AND status IN ('registered', 'waitlist', 'pending')`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE membership_upgrade_requests SET status = 'withdrawn', updated_at = NOW()
-       WHERE member_id = $1 AND status = 'pending'`,
-      [userId],
-    );
-    await client.query(
-      `DELETE FROM trip_pre_marshall_assignments WHERE user_id = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE member_media SET deleted_at = NOW() WHERE user_id = $1 AND deleted_at IS NULL`,
-      [userId],
-    );
-
-    // Clear NO ACTION FKs that stamp this auth user as actor/uploader/reviewer.
-    // Without this, admin.auth.deleteUser fails with "Database error deleting user".
-    await client.query(
-      `UPDATE announcements SET created_by = NULL WHERE created_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE announcements SET updated_by = NULL WHERE updated_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE app_settings SET updated_by = NULL WHERE updated_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE audit_logs SET actor_id = NULL WHERE actor_id = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE documents SET updated_by = NULL WHERE updated_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE events SET created_by = NULL WHERE created_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE gallery_items SET created_by = NULL WHERE created_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE hero_slides SET created_by = NULL WHERE created_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE member_media SET uploaded_by = NULL WHERE uploaded_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE member_profiles SET approved_by = NULL WHERE approved_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE member_profiles SET rejected_by = NULL WHERE rejected_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE member_profiles SET suspended_by = NULL WHERE suspended_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE membership_history SET changed_by = NULL WHERE changed_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE membership_upgrade_requests SET reviewed_by = NULL WHERE reviewed_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE role_promotion_requests SET reviewed_by = NULL WHERE reviewed_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE sponsors SET created_by = NULL WHERE created_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE sponsors SET updated_by = NULL WHERE updated_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE trip_attendance SET marked_by = NULL WHERE marked_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE trip_media SET uploaded_by = NULL WHERE uploaded_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE trip_pre_marshall_assignments SET assigned_by = NULL WHERE assigned_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE trip_rating_history SET changed_by = NULL WHERE changed_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE trip_registrations SET reviewed_by = NULL WHERE reviewed_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE trips SET created_by = NULL WHERE created_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE trips SET updated_by = NULL WHERE updated_by = $1`,
-      [userId],
-    );
-    await client.query(
-      `UPDATE user_roles SET assigned_by = NULL WHERE assigned_by = $1`,
-      [userId],
-    );
+  const { permanentlyDeleteAccount } = require('./accountDeletionService');
+  return permanentlyDeleteAccount(userId, req, {
+    ...meta,
+    requestedBy: meta.requestedBy || userId,
   });
-
-  // Best-effort storage cleanup for user-prefixed objects
-  try {
-    for (const bucket of ['avatars', 'vehicles', 'gallery', 'documents']) {
-      const listed = await admin.storage.from(bucket).list(userId, { limit: 100 });
-      if (listed.data?.length) {
-        const paths = listed.data.map((f) => `${userId}/${f.name}`);
-        await admin.storage.from(bucket).remove(paths);
-      }
-    }
-  } catch {
-    // non-fatal — profile already scrubbed
-  }
-
-  // Audit while the Auth user still exists (actor_id FK → auth.users).
-  await writeAudit({
-    actorId: userId,
-    action: 'member.delete_account',
-    entityType: 'member_profiles',
-    entityId: userId,
-    metadata: {
-      emailScrubbed: true,
-      source: meta.source || 'self_serve',
-      requestId: meta.requestId || null,
-      verificationMethod: meta.verificationMethod || null,
-    },
-    req,
-  });
-
-  // Invalidate refresh/session tokens before removing the auth user
-  try {
-    if (typeof admin.auth.admin.signOut === 'function') {
-      await admin.auth.admin.signOut(userId, 'global');
-    }
-  } catch {
-    // non-fatal — deleteUser still invalidates credentials
-  }
-
-  const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
-  if (deleteError) {
-    // User may already be gone from a prior partial delete — treat as success.
-    const msg = String(deleteError.message || '').toLowerCase();
-    const alreadyGone =
-      msg.includes('not found') ||
-      msg.includes('user not found') ||
-      deleteError.status === 404 ||
-      deleteError.code === 'user_not_found';
-    if (!alreadyGone) {
-      throw new AppError(500, 'DELETE_FAILED', deleteError.message);
-    }
-  }
-
-  return { message: 'Account deleted' };
 }
 
-async function deleteAccount(userId, email, currentPassword, req) {
+async function deleteAccount(userId, email, currentPassword, req, confirmation = {}) {
   const anon = getAnonClient();
   const admin = getAdminClient();
   if (!anon || !admin) {
     throw new AppError(503, 'AUTH_NOT_CONFIGURED', 'Supabase Auth is not configured');
+  }
+  if (confirmation.confirm !== true && confirmation.confirm !== 'true') {
+    throw new AppError(
+      400,
+      'CONFIRMATION_REQUIRED',
+      'Explicit confirmation is required to delete this account',
+    );
+  }
+  if (!currentPassword) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Password confirmation is required');
   }
 
   const { error: verifyError } = await anon.auth.signInWithPassword({
@@ -804,7 +674,10 @@ async function deleteAccount(userId, email, currentPassword, req) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Password confirmation failed');
   }
 
-  return executeAccountDeletion(userId, req, { source: 'self_serve_password' });
+  return executeAccountDeletion(userId, req, {
+    source: 'self_serve_password',
+    requestedBy: userId,
+  });
 }
 
 module.exports = {

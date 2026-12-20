@@ -28,6 +28,15 @@ router.get(
   }),
 );
 
+router.get(
+  '/posts',
+  requirePermission('community.moderate'),
+  asyncHandler(async (req, res) => {
+    const data = await communityService.listAdminPosts(req.user, req.query);
+    return ok(res, data);
+  }),
+);
+
 router.post(
   '/posts',
   requirePermission('community.post'),

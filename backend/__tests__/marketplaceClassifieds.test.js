@@ -148,6 +148,18 @@ describe('marketplace classifieds contracts', () => {
     assert.doesNotMatch(listFn, /resolved_contact_phone/);
   });
 
+  it('does not expose marketplace cart, checkout or order routes', () => {
+    const routes = read('../src/routes/marketplaceRoutes.js');
+    const service = read('../src/services/marketplaceService.js');
+    assert.doesNotMatch(routes, /\/cart/);
+    assert.doesNotMatch(routes, /\/orders/);
+    assert.doesNotMatch(service, /async function createOrder/);
+    assert.doesNotMatch(service, /pending_payment/);
+    assert.doesNotMatch(service, /payment_intents/);
+    assert.doesNotMatch(service, /paymentProvider/);
+    assert.doesNotMatch(service, /inventory = inventory -/);
+  });
+
   it('chat exposes listing conversation endpoint and service', () => {
     const routes = read('../src/routes/chatRoutes.js');
     const svc = read('../src/services/chatService.js');

@@ -146,6 +146,20 @@ function TripDetailInner() {
     }
   }
 
+  async function setRegistrationClosed(closed: boolean) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await api.post(`/trips/${id}/registration-closed`, { closed });
+      setMessage(closed ? "Registration closed" : "Registration reopened");
+      await afterTripMutation(queryClient);
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : "Failed to update registration");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function setStatus(status: string) {
     setBusy(true);
     setMessage(null);
@@ -350,6 +364,15 @@ function TripDetailInner() {
         </div>
       ) : null}
 
+      {["completed", "cancelled"].includes(data.publishStatus || "") ? (
+        <div className="mb-6">
+          <Alert>
+            This trip is {data.publishStatus}. Ordinary edits are locked so historical
+            records stay intact.
+          </Alert>
+        </div>
+      ) : null}
+
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <StatusBadge status={data.publishStatus || data.status} />
         <span className="text-sm text-[var(--keepers-muted)]">
@@ -363,6 +386,10 @@ function TripDetailInner() {
         <section className="glass-panel p-6">
           <h2 className="font-display m-0 text-2xl">Details</h2>
           <form onSubmit={saveNotes} className="mt-5 space-y-4">
+            <fieldset
+              disabled={["completed", "cancelled"].includes(data.publishStatus || "")}
+              className="space-y-4 border-0 p-0"
+            >
             <label className="block">
               <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
                 Title
@@ -545,7 +572,12 @@ function TripDetailInner() {
               value={coverImage}
               onChange={setCoverImage}
             />
-            <button type="submit" className="btn btn-secondary" disabled={busy}>
+            </fieldset>
+            <button
+              type="submit"
+              className="btn btn-secondary"
+              disabled={busy || ["completed", "cancelled"].includes(data.publishStatus || "")}
+            >
               Save changes
             </button>
           </form>
@@ -613,38 +645,57 @@ function TripDetailInner() {
               />
             </label>
             <div className="mt-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => setStatus("published")}
-              >
-                Publish
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => setStatus("draft")}
-              >
-                Set draft
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => setStatus("completed")}
-              >
-                Complete
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={busy}
-                onClick={() => setStatus("cancelled")}
-              >
-                Cancel trip
-              </button>
+              {(data.publishStatus === "draft" || data.publishStatus === "published") &&
+              data.publishStatus !== "published" ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => setStatus("published")}
+                >
+                  Publish
+                </button>
+              ) : null}
+              {data.publishStatus === "published" ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={() => setStatus("draft")}
+                >
+                  Unpublish
+                </button>
+              ) : null}
+              {data.publishStatus === "published" ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={() => void setRegistrationClosed(!data.registrationClosed)}
+                >
+                  {data.registrationClosed ? "Reopen registration" : "Close registration"}
+                </button>
+              ) : null}
+              {data.publishStatus === "published" ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={() => setStatus("completed")}
+                >
+                  Complete
+                </button>
+              ) : null}
+              {data.publishStatus === "draft" || data.publishStatus === "published" ? (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={busy}
+                  onClick={() => setStatus("cancelled")}
+                >
+                  Cancel trip
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -838,7 +889,8 @@ function TripDetailInner() {
                         </div>
                       ) : null}
                     </div>
-                    {p.registrationStatus === "registered" ? (
+                    {p.registrationStatus === "registered" &&
+                    ["published", "completed"].includes(data.publishStatus || "") ? (
                       <div className="flex shrink-0 flex-col gap-2 sm:items-end">
                         <div className="text-sm text-[var(--keepers-muted)]">
                           {p.attendanceStatus
@@ -852,7 +904,10 @@ function TripDetailInner() {
                             (p.attendanceStatus as AttendanceStatus) ||
                             "on_time"
                           }
-                          disabled={busy}
+                          disabled={
+                            busy ||
+                            (data.publishStatus === "completed" && Boolean(p.attendanceStatus))
+                          }
                           onChange={(e) =>
                             setAttendanceDraft((prev) => ({
                               ...prev,
@@ -869,7 +924,10 @@ function TripDetailInner() {
                         <button
                           type="button"
                           className="btn btn-secondary"
-                          disabled={busy}
+                          disabled={
+                            busy ||
+                            (data.publishStatus === "completed" && Boolean(p.attendanceStatus))
+                          }
                           onClick={() =>
                             void markAttendance(
                               p.id,

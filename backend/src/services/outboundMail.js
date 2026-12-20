@@ -98,10 +98,12 @@ function queueOutboundEmail(payload) {
   setImmediate(() => {
     sendOutboundEmail(payload)
       .then((sent) => {
-        if (!sent.ok && !sent.skipped) {
+        if (!sent.ok) {
           console.warn(
-            `[email] queued ${tag} failed:`,
-            sent.error || sent.provider || 'unknown',
+            sent.skipped
+              ? `[email] queued ${tag} skipped:`
+              : `[email] queued ${tag} failed:`,
+            sent.reason || sent.error || sent.provider || 'unknown',
           );
         }
       })

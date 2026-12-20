@@ -25,6 +25,15 @@ const {
   labelForStatus,
 } = require('./attendanceStatus');
 const {
+  canTransitionTripStatus,
+  registrationIsOpen,
+  lifecyclePhase,
+  canMemberCancelRegistration,
+  canMarkAttendance,
+  occupiedSeatCount,
+  tripStartPassed,
+} = require('./tripLifecycle');
+const {
   TRIP_CATEGORIES,
   TRIP_CATEGORY_CATALOG,
   assertTripCategory,
@@ -425,12 +434,28 @@ async function mapTrip(row, { userId = null, actor = null, categoriesByTrip = nu
   );
 
   let myRegistration = null;
+  let myAttendance = null;
   if (userId) {
     const reg = await query(
       `SELECT id, status, registered_at FROM trip_registrations WHERE trip_id = $1 AND user_id = $2`,
       [row.id, userId],
     );
     myRegistration = reg.rows[0] || null;
+    const attendance = await query(
+      `SELECT attended, attendance_status, marked_at
+       FROM trip_attendance WHERE trip_id = $1 AND user_id = $2`,
+      [row.id, userId],
+    );
+    if (attendance.rows[0]) {
+      myAttendance = {
+        attended: Boolean(attendance.rows[0].attended),
+        attendanceStatus: attendance.rows[0].attendance_status || null,
+        attendanceStatusLabel: attendance.rows[0].attendance_status
+          ? labelForStatus(attendance.rows[0].attendance_status)
+          : null,
+        markedAt: attendance.rows[0].marked_at || null,
+      };
+    }
   }
 
   const showManagedParticipants = canViewManagedParticipants(row, actor, userId);
@@ -501,13 +526,17 @@ async function mapTrip(row, { userId = null, actor = null, categoriesByTrip = nu
   }
 
   const registeredCount = counts.rows[0].registered_count;
+  const pendingCount = counts.rows[0].pending_count;
+  const occupiedCount = occupiedSeatCount(registeredCount, pendingCount);
+  const phase = lifecyclePhase(row, { registeredCount, pendingCount });
   let clientStatus = row.status;
-  if (myRegistration?.status === 'registered') clientStatus = 'registered';
+  if (row.status === 'cancelled') clientStatus = 'cancelled';
+  else if (row.status === 'completed') clientStatus = 'completed';
+  else if (myRegistration?.status === 'registered') clientStatus = 'registered';
   else if (myRegistration?.status === 'pending') clientStatus = 'pending';
   else if (myRegistration?.status === 'waitlist') clientStatus = 'waitlist';
-  else if (row.status === 'published' && registeredCount >= row.max_participants) clientStatus = 'full';
+  else if (row.status === 'published' && occupiedCount >= row.max_participants) clientStatus = 'full';
   else if (row.status === 'published') clientStatus = 'upcoming';
-  else if (row.status === 'completed') clientStatus = 'completed';
 
   return {
     id: row.id,
@@ -539,8 +568,9 @@ async function mapTrip(row, { userId = null, actor = null, categoriesByTrip = nu
     media: media.rows,
     maxParticipants: row.max_participants,
     registeredCount,
+    occupiedCount,
     waitlistCount: counts.rows[0].waitlist_count,
-    pendingCount: counts.rows[0].pending_count,
+    pendingCount,
     vehicleRequirements: row.vehicle_requirements,
     instructions: row.instructions,
     routeSummary: row.route_summary,
@@ -581,7 +611,11 @@ async function mapTrip(row, { userId = null, actor = null, categoriesByTrip = nu
     }),
     status: clientStatus,
     publishStatus: row.status,
+    lifecyclePhase: phase,
+    registrationOpen: registrationIsOpen(row),
+    registrationClosed: row.registration_closed === true,
     myRegistration,
+    myAttendance,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -717,7 +751,7 @@ async function listTrips({
   if (filter === 'joined' && userId) {
     params.push(userId);
     where.push(
-      `EXISTS (SELECT 1 FROM trip_registrations tr WHERE tr.trip_id = t.id AND tr.user_id = $${params.length} AND tr.status IN ('registered','waitlist'))`,
+      `EXISTS (SELECT 1 FROM trip_registrations tr WHERE tr.trip_id = t.id AND tr.user_id = $${params.length} AND tr.status IN ('registered','pending','waitlist'))`,
     );
   }
 
@@ -748,9 +782,29 @@ async function listTrips({
   return { items, pagination: { page, limit } };
 }
 
+function canViewTripRecord(row, actor, myRegistration) {
+  if (['published', 'completed', 'cancelled'].includes(row.status)) return true;
+  if (myRegistration) return true;
+  if (!actor) return false;
+  if (hasPermission(actor, 'trips.manage')) return true;
+  if (hasPermission(actor, 'trips.manage_own') && row.organizer_id === actor.id) return true;
+  return false;
+}
+
 async function getTrip(id, userId, actor = null) {
   const row = await getTripRow(id);
   if (!row) throw new AppError(404, 'NOT_FOUND', 'Trip not found');
+  let myRegistration = null;
+  if (userId) {
+    const reg = await query(
+      `SELECT id, status FROM trip_registrations WHERE trip_id = $1 AND user_id = $2`,
+      [id, userId],
+    );
+    myRegistration = reg.rows[0] || null;
+  }
+  if (!canViewTripRecord(row, actor, myRegistration)) {
+    throw new AppError(404, 'NOT_FOUND', 'Trip not found');
+  }
   return mapTrip(row, { userId, actor });
 }
 
@@ -900,6 +954,29 @@ async function updateTrip(id, payload, actor, req) {
     hasPermission(actor, 'trips.manage_own') && existing.organizer_id === actor.id;
   if (!canManageAll && !canManageOwn) {
     throw new AppError(403, 'FORBIDDEN', 'Cannot update this trip');
+  }
+
+  const historical = ['completed', 'cancelled'].includes(existing.status);
+  const exceptional =
+    payload.exceptionalCorrection === true && hasPermission(actor, 'trips.manage');
+  if (historical && !exceptional) {
+    throw new AppError(
+      409,
+      'TRIP_LOCKED',
+      'Completed or cancelled trips cannot be changed by an ordinary edit',
+    );
+  }
+  if (
+    existing.status === 'published' &&
+    tripStartPassed(existing) &&
+    (payload.date != null || payload.time != null) &&
+    !exceptional
+  ) {
+    throw new AppError(
+      409,
+      'TRIP_STARTED',
+      'Date and time cannot be changed after the trip has started',
+    );
   }
 
   let requiredLevelId = existing.required_membership_level_id;
@@ -1091,13 +1168,28 @@ async function updateTrip(id, payload, actor, req) {
     action: 'trip.update',
     entityType: 'trips',
     entityId: id,
-    metadata: nextCategoryNames ? { categories: nextCategoryNames } : undefined,
+    metadata: {
+      ...(nextCategoryNames ? { categories: nextCategoryNames } : {}),
+      ...(historical ? { exceptionalCorrection: true } : {}),
+    },
     req,
   });
 
-  // Material schedule/location changes notify registered participants.
-  const materialKeys = ['date', 'time', 'destination', 'meetingPoint', 'title'];
-  const materialChanged = materialKeys.some((key) => payload[key] != null);
+  const previousDate = toDateOnly(existing.trip_date);
+  const previousTime = existing.trip_time ? String(existing.trip_time).slice(0, 5) : '';
+  const nextDate = payload.date != null ? String(payload.date).slice(0, 10) : previousDate;
+  const nextTime = payload.time != null ? String(payload.time).slice(0, 5) : previousTime;
+  const nextTitle = payload.title != null ? String(payload.title) : existing.title;
+  const nextDestination =
+    payload.destination != null ? String(payload.destination) : existing.destination;
+  const nextMeetingPoint =
+    payload.meetingPoint != null ? String(payload.meetingPoint) : existing.meeting_point;
+  const materialChanged =
+    nextDate !== previousDate ||
+    nextTime !== previousTime ||
+    nextTitle !== existing.title ||
+    nextDestination !== existing.destination ||
+    String(nextMeetingPoint || '') !== String(existing.meeting_point || '');
   if (materialChanged && existing.status === 'published') {
     const participantIds = await listTripParticipantIds(id, ['registered', 'pending']);
     if (participantIds.length) {
@@ -1106,6 +1198,7 @@ async function updateTrip(id, payload, actor, req) {
         title: 'Trip updated',
         body: `${existing.title} details were updated. Check the latest schedule.`,
         data: { tripId: id, screen: `keepers://trips/${id}` },
+        idempotencyKey: `trip.schedule:${id}:${nextDate}:${nextTime}:${nextTitle}:${nextDestination}`,
       });
     }
   }
@@ -1224,6 +1317,27 @@ async function setTripStatus(id, status, actor, req, reason) {
 
   const allowed = ['draft', 'published', 'cancelled', 'completed'];
   if (!allowed.includes(status)) throw new AppError(400, 'INVALID_STATUS', 'Invalid trip status');
+  if (!canTransitionTripStatus(existing.status, status)) {
+    throw new AppError(
+      409,
+      'INVALID_TRANSITION',
+      `Cannot change a ${existing.status} trip to ${status}`,
+    );
+  }
+  if (existing.status === 'published' && status === 'draft') {
+    const occupied = await query(
+      `SELECT COUNT(*)::int AS n FROM trip_registrations
+       WHERE trip_id = $1 AND status IN ('registered', 'pending', 'waitlist')`,
+      [id],
+    );
+    if (occupied.rows[0].n > 0) {
+      throw new AppError(
+        409,
+        'TRIP_HAS_REGISTRATIONS',
+        'Unpublish is blocked while members are registered. Close registration or cancel the trip instead.',
+      );
+    }
+  }
 
   await query(
     `UPDATE trips SET
@@ -1291,6 +1405,17 @@ async function setTripStatus(id, status, actor, req, reason) {
       } catch (err) {
         console.warn('[chat] trip cancel chat sync failed', err?.message || err);
       }
+    } else if (status === 'completed') {
+      const participantIds = await listTripParticipantIds(id, ['registered']);
+      if (participantIds.length) {
+        await notifyMany(participantIds, {
+          type: 'trip',
+          title: 'Trip completed',
+          body: `${existing.title} is complete. Attendance and reviews are now available.`,
+          data: { tripId: id, status, screen: `keepers://trips/${id}` },
+          idempotencyKey: `trip.status.completed:${id}`,
+        });
+      }
     }
   }
 
@@ -1298,9 +1423,85 @@ async function setTripStatus(id, status, actor, req, reason) {
   return getTrip(id, actor.id);
 }
 
+async function setRegistrationClosed(id, closed, actor, req) {
+  const existing = await getTripRow(id);
+  if (!existing) throw new AppError(404, 'NOT_FOUND', 'Trip not found');
+
+  const canManageAll = hasPermission(actor, 'trips.manage');
+  const canManageOwn =
+    hasPermission(actor, 'trips.manage_own') && existing.organizer_id === actor.id;
+  if (!canManageAll && !canManageOwn) {
+    throw new AppError(403, 'FORBIDDEN', 'Cannot change registration availability');
+  }
+  if (existing.status !== 'published') {
+    throw new AppError(
+      409,
+      'TRIP_CLOSED',
+      'Registration availability can only be changed on a published trip',
+    );
+  }
+
+  try {
+    await query(
+      `UPDATE trips
+       SET registration_closed = $1, updated_by = $2, updated_at = NOW()
+       WHERE id = $3`,
+      [Boolean(closed), actor.id, id],
+    );
+  } catch (err) {
+    if (err && err.code === '42703') {
+      throw new AppError(
+        503,
+        'MIGRATION_REQUIRED',
+        'Registration close requires migration 035_trip_registration_closed.sql',
+      );
+    }
+    throw err;
+  }
+
+  await writeAudit({
+    actorId: actor.id,
+    action: closed ? 'trip.registration.close' : 'trip.registration.open',
+    entityType: 'trips',
+    entityId: id,
+    req,
+  });
+
+  if (Boolean(closed) !== Boolean(existing.registration_closed)) {
+    const participantIds = await listTripParticipantIds(id, [
+      'registered',
+      'pending',
+      'waitlist',
+    ]);
+    if (participantIds.length) {
+      await notifyMany(participantIds, {
+        type: 'trip',
+        title: closed ? 'Registration closed' : 'Registration reopened',
+        body: closed
+          ? `${existing.title} is no longer accepting new registrations.`
+          : `${existing.title} is accepting registrations again.`,
+        data: { tripId: id, screen: `keepers://trips/${id}` },
+        idempotencyKey: `trip.registration.${closed ? 'closed' : 'open'}:${id}:${existing.updated_at || id}`,
+      });
+    }
+  }
+
+  cachePresets.trip('trip.registration');
+  return getTrip(id, actor.id, actor);
+}
+
 async function softDeleteTrip(id, actor, req) {
   if (!hasPermission(actor, 'trips.manage')) {
     throw new AppError(403, 'FORBIDDEN', 'Cannot delete trips');
+  }
+  const existing = await getTripRow(id);
+  if (!existing) throw new AppError(404, 'NOT_FOUND', 'Trip not found');
+  if (existing.status === 'completed') {
+    throw new AppError(
+      409,
+      'TRIP_LOCKED',
+      'Completed trips are historical records and cannot be deleted',
+    );
   }
   await query(`UPDATE trips SET deleted_at = NOW(), updated_by = $1 WHERE id = $2`, [
     actor.id,
@@ -1338,6 +1539,13 @@ async function permanentlyDeleteTrip(id, actor, req) {
     const trip = tripRes.rows[0];
     if (!trip) {
       throw new AppError(404, 'NOT_FOUND', 'Trip not found or already permanently deleted');
+    }
+    if (['completed', 'cancelled'].includes(trip.status)) {
+      throw new AppError(
+        409,
+        'TRIP_LOCKED',
+        'Completed or cancelled trips are historical records and cannot be permanently deleted',
+      );
     }
 
     const isCreator = trip.created_by === actor.id;
@@ -1608,18 +1816,12 @@ async function joinTrip(tripId, user, req) {
     if (!trip) {
       throw new AppError(404, 'NOT_FOUND', 'Trip is not available');
     }
-    if (trip.status !== 'published') {
+    if (!registrationIsOpen(trip)) {
       throw new AppError(
         409,
         'TRIP_CLOSED',
         'This trip is not open for registration',
       );
-    }
-    // Past-dated published trips cannot accept new joins
-    const todayRes = await client.query(`SELECT CURRENT_DATE AS today`);
-    const today = todayRes.rows[0].today;
-    if (trip.trip_date < today) {
-      throw new AppError(409, 'TRIP_EXPIRED', 'This trip has already taken place');
     }
 
     if (!membershipMeets(profile.membership_rank, trip.required_membership_rank)) {
@@ -1766,6 +1968,11 @@ async function joinTrip(tripId, user, req) {
     );
 
     return { registration, trip, status };
+  }).catch((err) => {
+    if (err && err.code === '23505') {
+      throw new AppError(409, 'ALREADY_REGISTERED', 'You are already registered for this trip');
+    }
+    throw err;
   });
 
   await writeAudit({
@@ -1782,7 +1989,30 @@ async function joinTrip(tripId, user, req) {
     req,
   });
 
-  if (trip.organizer_id) {
+  await createNotification({
+    userId: user.id,
+    type: 'registration',
+    title:
+      status === 'pending'
+        ? 'Registration submitted'
+        : status === 'waitlist'
+          ? 'Added to waitlist'
+          : 'Registration confirmed',
+    body:
+      status === 'pending'
+        ? `Your registration for ${trip.title} is pending approval.`
+        : status === 'waitlist'
+          ? `You are on the waitlist for ${trip.title}.`
+          : `You are confirmed for ${trip.title}.`,
+    data: {
+      tripId,
+      status,
+      screen: `keepers://trips/${tripId}`,
+    },
+    idempotencyKey: `trip.join.member:${registration.id}:${status}`,
+  });
+
+  if (trip.organizer_id && trip.organizer_id !== user.id) {
     await createNotification({
       userId: trip.organizer_id,
       type: 'registration',
@@ -1805,6 +2035,11 @@ async function joinTrip(tripId, user, req) {
 
 async function cancelRegistration(tripId, user, req) {
   const { cancelled, promoted } = await withTransaction(async (client) => {
+    const tripLock = await client.query(
+      `SELECT * FROM trips WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+      [tripId],
+    );
+    const lockedTrip = tripLock.rows[0];
     const existing = await client.query(
       `SELECT * FROM trip_registrations
        WHERE trip_id = $1 AND user_id = $2
@@ -1814,6 +2049,14 @@ async function cancelRegistration(tripId, user, req) {
     );
     if (!existing.rows[0]) {
       throw new AppError(404, 'NOT_FOUND', 'Registration not found');
+    }
+
+    if (!lockedTrip || !canMemberCancelRegistration(lockedTrip, existing.rows[0].status)) {
+      throw new AppError(
+        409,
+        'CANCEL_CLOSED',
+        'Registration cannot be cancelled after the trip has started or closed',
+      );
     }
 
     const wasHoldingSeat = ['registered', 'pending'].includes(existing.rows[0].status);
@@ -1827,11 +2070,7 @@ async function cancelRegistration(tripId, user, req) {
 
     let promoted = null;
     if (wasHoldingSeat) {
-      const tripRes = await client.query(
-        `SELECT * FROM trips WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
-        [tripId],
-      );
-      const trip = tripRes.rows[0];
+      const trip = lockedTrip;
       if (trip) {
         const countRes = await client.query(
           `SELECT COUNT(*)::int AS n FROM trip_registrations
@@ -1873,6 +2112,18 @@ async function cancelRegistration(tripId, user, req) {
   }
 
   const tripRow = await getTripRow(tripId);
+  await createNotification({
+    userId: user.id,
+    type: 'registration',
+    title: 'Registration cancelled',
+    body: `Your registration for ${tripRow?.title || 'this trip'} was cancelled.`,
+    data: {
+      tripId,
+      status: 'cancelled',
+      screen: `keepers://trips/${tripId}`,
+    },
+    idempotencyKey: `trip.cancel_registration.member:${cancelled.id}`,
+  });
   if (tripRow?.organizer_id && tripRow.organizer_id !== user.id) {
     const member = await query(
       `SELECT first_name, last_name FROM member_profiles WHERE id = $1`,
@@ -1949,6 +2200,13 @@ async function markAttendance(tripId, payload, actor, req) {
   const trip = await getTripRow(tripId);
   if (!trip) throw new AppError(404, 'NOT_FOUND', 'Trip not found');
   assertCanMarkAttendance(trip, actor);
+  if (!canMarkAttendance(trip)) {
+    throw new AppError(
+      409,
+      'ATTENDANCE_CLOSED',
+      'Attendance can be marked on the trip day, after start, or after completion',
+    );
+  }
 
   const userId = payload.userId;
   if (!userId) {
@@ -1977,6 +2235,19 @@ async function markAttendance(tripId, payload, actor, req) {
     [tripId, userId],
   );
   const prev = previous.rows[0] || null;
+  if (trip.status === 'completed' && prev) {
+    const exceptional =
+      payload.exceptionalCorrection === true && hasPermission(actor, 'trips.manage');
+    const unchanged =
+      prev.attendance_status === attendanceStatus && Boolean(prev.attended) === Boolean(attended);
+    if (!unchanged && !exceptional) {
+      throw new AppError(
+        409,
+        'TRIP_LOCKED',
+        'Attendance on a completed trip can only be corrected by an authorized admin',
+      );
+    }
+  }
 
   const result = await query(
     `INSERT INTO trip_attendance (
@@ -2396,6 +2667,7 @@ module.exports = {
   addTripMedia,
   deleteTripMedia,
   setTripStatus,
+  setRegistrationClosed,
   softDeleteTrip,
   permanentlyDeleteTrip,
   joinTrip,
@@ -2512,19 +2784,25 @@ async function reviewRegistration(registrationId, payload, actor, req) {
     hasPermission(actor, 'registrations.manage') || hasPermission(actor, 'trips.manage');
 
   const { updated, row, promoted, tripTitle } = await withTransaction(async (client) => {
+    const preview = await client.query(
+      `SELECT trip_id FROM trip_registrations WHERE id = $1`,
+      [registrationId],
+    );
+    if (!preview.rows[0]) throw new AppError(404, 'NOT_FOUND', 'Registration not found');
+
+    const tripRes = await client.query(
+      `SELECT * FROM trips WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+      [preview.rows[0].trip_id],
+    );
+    const trip = tripRes.rows[0];
+    if (!trip) throw new AppError(404, 'NOT_FOUND', 'Trip not found');
+
     const existing = await client.query(
       `SELECT * FROM trip_registrations WHERE id = $1 FOR UPDATE`,
       [registrationId],
     );
     if (!existing.rows[0]) throw new AppError(404, 'NOT_FOUND', 'Registration not found');
     const row = existing.rows[0];
-
-    const tripRes = await client.query(
-      `SELECT * FROM trips WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
-      [row.trip_id],
-    );
-    const trip = tripRes.rows[0];
-    if (!trip) throw new AppError(404, 'NOT_FOUND', 'Trip not found');
 
     assertCanReviewTripRegistrations(trip, actor);
 
@@ -2538,8 +2816,12 @@ async function reviewRegistration(registrationId, payload, actor, req) {
       }
     }
 
-    if (['registered', 'rejected'].includes(nextStatus) && ['cancelled', 'completed'].includes(trip.status)) {
-      throw new AppError(409, 'TRIP_CLOSED', 'Cannot review registrations for a closed trip');
+    if (['cancelled', 'completed'].includes(trip.status)) {
+      throw new AppError(
+        409,
+        'TRIP_LOCKED',
+        'Registration history cannot be changed after a trip is completed or cancelled',
+      );
     }
 
     if (nextStatus === 'registered') {

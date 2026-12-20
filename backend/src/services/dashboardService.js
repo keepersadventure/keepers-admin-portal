@@ -32,6 +32,7 @@ async function getDashboardStats() {
     query(
       `SELECT COUNT(*)::int AS n FROM trip_registrations tr
        JOIN trips t ON t.id = tr.trip_id
+       JOIN member_profiles mp ON mp.id = tr.user_id AND mp.deleted_at IS NULL
        WHERE tr.status = 'registered' AND t.status = 'published' AND t.deleted_at IS NULL`,
     ),
     query(

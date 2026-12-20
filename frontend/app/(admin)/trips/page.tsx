@@ -178,7 +178,7 @@ export default function TripsPage() {
               {
                 label: "Publish",
                 onClick: () => void setTripStatus(t.id, "published"),
-                hidden: s === "published",
+                hidden: s !== "draft",
               },
               {
                 label: "Unpublish",
@@ -186,10 +186,15 @@ export default function TripsPage() {
                 hidden: s !== "published",
               },
               {
+                label: "Complete",
+                onClick: () => void setTripStatus(t.id, "completed"),
+                hidden: s !== "published",
+              },
+              {
                 label: "Cancel",
                 onClick: () => void setTripStatus(t.id, "cancelled"),
                 tone: "danger",
-                hidden: s === "cancelled",
+                hidden: s !== "draft" && s !== "published",
               },
               {
                 label: "Delete…",

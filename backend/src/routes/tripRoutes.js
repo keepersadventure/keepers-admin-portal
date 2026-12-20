@@ -305,6 +305,20 @@ router.delete(
 );
 
 router.post(
+  '/:id/registration-closed',
+  requirePermission('trips.manage', 'trips.manage_own'),
+  asyncHandler(async (req, res) => {
+    const data = await tripService.setRegistrationClosed(
+      req.params.id,
+      req.body?.closed !== false,
+      req.user,
+      req,
+    );
+    return ok(res, data, req.body?.closed === false ? 'Registration opened' : 'Registration closed');
+  }),
+);
+
+router.post(
   '/:id/status',
   requirePermission('trips.manage', 'trips.manage_own'),
   asyncHandler(async (req, res) => {

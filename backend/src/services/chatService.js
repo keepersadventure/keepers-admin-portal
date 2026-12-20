@@ -7,6 +7,7 @@ const { createNotification } = require('./notificationService');
 const { isUserViewing } = require('./presenceStore');
 const { writeAudit } = require('./auditService');
 const { validateChatUploadBuffer } = require('../utils/uploadValidation');
+const { anonymizedSender, deletedDisplayName } = require('../utils/deletedIdentity');
 
 const TEXT_MAX = 4000;
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -357,7 +358,7 @@ async function mapMessagesBatch(
     ),
     senderIds.length
       ? query(
-          `SELECT mp.id, mp.first_name, mp.last_name, mp.avatar_url,
+          `SELECT mp.id, mp.first_name, mp.last_name, mp.avatar_url, mp.deleted_at,
                   EXISTS (
                     SELECT 1
                     FROM user_roles ur
@@ -401,12 +402,18 @@ async function mapMessagesBatch(
 
   const senderById = new Map();
   for (const s of sendersRes.rows) {
-    senderById.set(s.id, {
-      id: s.id,
-      name: `${s.first_name} ${s.last_name}`.trim(),
-      avatar: s.avatar_url,
-      isAdmin: Boolean(s.is_admin),
-    });
+    senderById.set(
+      s.id,
+      s.deleted_at
+        ? anonymizedSender(s.id)
+        : {
+            id: s.id,
+            name: `${s.first_name} ${s.last_name}`.trim(),
+            avatar: s.avatar_url,
+            isAdmin: Boolean(s.is_admin),
+            deleted: false,
+          },
+    );
   }
 
   const receiptByMessage = new Map();
@@ -918,7 +925,8 @@ async function listInbox(actor, { limit = 50 } = {}) {
              COALESCE(ml.images_json->0->>'url', ml.images_json->>0) AS listing_cover,
              peer.first_name AS peer_first_name,
              peer.last_name AS peer_last_name,
-             peer.avatar_url AS peer_avatar_url,`;
+             peer.avatar_url AS peer_avatar_url,
+             peer.deleted_at AS peer_deleted_at,`;
 
   let sql;
   let params;
@@ -1005,8 +1013,11 @@ async function listInbox(actor, { limit = 50 } = {}) {
       listingSellerId: isListing ? r.listing_seller_id : null,
       counterpart: isListing
         ? {
-            name: `${r.peer_first_name || ''} ${r.peer_last_name || ''}`.trim() || null,
-            avatar: r.peer_avatar_url || null,
+            name: r.peer_deleted_at
+              ? deletedDisplayName()
+              : `${r.peer_first_name || ''} ${r.peer_last_name || ''}`.trim() || null,
+            avatar: r.peer_deleted_at ? null : r.peer_avatar_url || null,
+            deleted: Boolean(r.peer_deleted_at),
           }
         : null,
       tripDate: isListing ? null : r.trip_date,
@@ -1029,8 +1040,11 @@ async function listInbox(actor, { limit = 50 } = {}) {
 async function getListingChatContext(listingId, client = null) {
   const q = client ? client.query.bind(client) : query;
   const res = await q(
-    `SELECT id, seller_id, title, status, price_cents, currency, images_json, deleted_at
-     FROM marketplace_listings WHERE id = $1`,
+    `SELECT l.id, l.seller_id, l.title, l.status, l.price_cents, l.currency, l.images_json, l.deleted_at,
+            mp.deleted_at AS seller_deleted_at
+     FROM marketplace_listings l
+     LEFT JOIN member_profiles mp ON mp.id = l.seller_id
+     WHERE l.id = $1`,
     [listingId],
   );
   return res.rows[0] || null;
@@ -1046,7 +1060,7 @@ async function getConversation(conversationId, actor) {
     : null;
   const participants = await query(
     `SELECT cp.user_id, cp.role_in_chat, cp.is_active,
-            mp.first_name, mp.last_name, mp.avatar_url,
+            mp.first_name, mp.last_name, mp.avatar_url, mp.deleted_at,
             EXISTS (
               SELECT 1
               FROM user_roles ur
@@ -1111,10 +1125,11 @@ async function getConversation(conversationId, actor) {
       : null,
     participants: participants.rows.map((p) => ({
       id: p.user_id,
-      name: `${p.first_name} ${p.last_name}`.trim(),
-      avatar: p.avatar_url,
+      name: p.deleted_at ? deletedDisplayName() : `${p.first_name} ${p.last_name}`.trim(),
+      avatar: p.deleted_at ? null : p.avatar_url,
       roleInChat: p.role_in_chat,
       isAdmin: Boolean(p.is_admin),
+      deleted: Boolean(p.deleted_at),
     })),
   };
 }
@@ -1206,6 +1221,16 @@ async function openListingConversation(listingId, actor) {
   const listing = await getListingChatContext(listingId);
   if (!listing || listing.deleted_at) {
     throw new AppError(404, 'NOT_FOUND', 'Listing not found');
+  }
+  if (listing.seller_deleted_at && listing.seller_id !== actor.id) {
+    const existingThread = await query(
+      `SELECT id FROM conversations
+       WHERE type = 'listing' AND listing_id = $1 AND private_member_id = $2`,
+      [listingId, actor.id],
+    );
+    if (!existingThread.rows[0]) {
+      throw new AppError(404, 'NOT_FOUND', 'Seller is no longer available');
+    }
   }
   if (listing.seller_id === actor.id) {
     throw new AppError(

@@ -220,7 +220,13 @@ export function MemberDrawer({
         open={open}
         onClose={onClose}
         title={data?.name || "Member"}
-        subtitle={data ? `@${data.username} · ${data.email}` : undefined}
+        subtitle={
+          data
+            ? data.status === "deleted"
+              ? "Deleted Member · personal details removed"
+              : `@${data.username} · ${data.email}`
+            : undefined
+        }
         wide
         footer={
           data && !isDeleted ? (
@@ -275,7 +281,7 @@ export function MemberDrawer({
             <dl className="detail-grid">
               <div>
                 <dt>Phone</dt>
-                <dd>{data.phone || "—"}</dd>
+                <dd>{isDeleted ? "Removed" : data.phone || "—"}</dd>
               </div>
               <div>
                 <dt>Nationality</dt>

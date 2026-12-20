@@ -10,6 +10,8 @@ const chatService = require('../services/chatService');
 const convoyLiveService = require('../services/convoyLiveService');
 const { query } = require('../config/db');
 
+let activeHub = null;
+
 /**
  * Socket.IO chat hub (+ P3 live convoy rooms on the same server).
  * Safeguard: JWT alone is not enough — every join/send/receipt/media path
@@ -64,6 +66,7 @@ function createChatSocketServer(httpServer, { corsOrigins = [] } = {}) {
 
   chatService.setChatSocketHub(hub);
   convoyLiveService.setConvoySocketHub(hub);
+  activeHub = { io, userSockets };
 
   async function assertConvoySocketAccess(user, sessionId) {
     const sess = await query(
@@ -321,4 +324,15 @@ function createChatSocketServer(httpServer, { corsOrigins = [] } = {}) {
   return hub;
 }
 
-module.exports = { createChatSocketServer };
+function disconnectUserSockets(userId) {
+  if (!activeHub || !userId) return;
+  const ids = activeHub.userSockets.get(userId);
+  if (!ids) return;
+  for (const sid of [...ids]) {
+    const sock = activeHub.io.sockets.sockets.get(sid);
+    if (sock) sock.disconnect(true);
+  }
+  activeHub.userSockets.delete(userId);
+}
+
+module.exports = { createChatSocketServer, disconnectUserSockets };

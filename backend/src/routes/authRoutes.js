@@ -177,6 +177,7 @@ router.post(
       req.user.email || req.user.profile?.email,
       req.body.password,
       req,
+      { confirm: req.body.confirm },
     );
     return ok(res, data, data.message);
   }),

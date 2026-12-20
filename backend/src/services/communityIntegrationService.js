@@ -104,12 +104,16 @@ async function shareTripToFeed(actor, tripId, bodyText = '') {
   }
 
   const trip = await query(
-    `SELECT id, title FROM trips WHERE id = $1 AND deleted_at IS NULL`,
+    `SELECT id, title, status FROM trips WHERE id = $1 AND deleted_at IS NULL`,
     [tripId],
   );
   if (!trip.rows[0]) {
     const { AppError } = require('../utils/AppError');
     throw new AppError(404, 'NOT_FOUND', 'Trip not found');
+  }
+  if (!['published', 'completed'].includes(trip.rows[0].status)) {
+    const { AppError } = require('../utils/AppError');
+    throw new AppError(409, 'TRIP_CLOSED', 'Only published or completed trips can be shared');
   }
 
   const communityService = require('./communityService');

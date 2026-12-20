@@ -529,8 +529,8 @@ function buildHistoryFilter(filter, params) {
     clauses.push(`reg.status = 'cancelled'`);
   } else if (f === 'upcoming') {
     clauses.push(`t.status = 'published'`);
-    clauses.push(`t.trip_date >= CURRENT_DATE`);
-    clauses.push(`reg.status IN ('registered', 'waitlist')`);
+    clauses.push(`t.trip_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dubai')::date`);
+    clauses.push(`reg.status IN ('registered', 'pending', 'waitlist')`);
   }
 
   return { whereSql: clauses.join(' AND '), filter: f };
@@ -609,12 +609,14 @@ async function getMyTrips(userId, { filter = 'all', page = 1, limit = 20 } = {})
     else if (row.registration_status === 'cancelled') attendanceStatus = 'cancelled';
     else if (row.registration_status === 'waitlist') attendanceStatus = 'waitlist';
     else if (row.registration_status === 'rejected') attendanceStatus = 'rejected';
-    else if (
-      row.status === 'published' &&
-      row.trip_date &&
-      new Date(row.trip_date) >= new Date(new Date().toDateString())
-    ) {
-      attendanceStatus = 'upcoming';
+    else if (row.status === 'published') {
+      const { tripStartPassed } = require('./tripLifecycle');
+      attendanceStatus = tripStartPassed({
+        trip_date: row.trip_date,
+        trip_time: row.trip_time,
+      })
+        ? 'registered'
+        : 'upcoming';
     }
 
     return {

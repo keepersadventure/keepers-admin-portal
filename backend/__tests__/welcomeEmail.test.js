@@ -15,12 +15,14 @@ const state = {
   members: new Map(),
   roles: new Map(),
   deliveries: new Map(),
+  outboxMissing: false,
 };
 
 function resetState() {
   state.members.clear();
   state.roles.clear();
   state.deliveries.clear();
+  state.outboxMissing = false;
 }
 
 function seedMember(overrides = {}) {
@@ -46,6 +48,12 @@ require.cache[dbPath] = {
   exports: {
     query: async (sql, params = []) => {
       const s = String(sql);
+
+      if (state.outboxMissing && s.includes('email_deliveries')) {
+        const err = new Error('relation "email_deliveries" does not exist');
+        err.code = '42P01';
+        throw err;
+      }
 
       if (s.includes('FROM member_profiles') && s.includes('SELECT id, first_name')) {
         const m = state.members.get(params[0]);
@@ -360,6 +368,23 @@ describe('welcome email delivery (mock provider)', () => {
     assert.equal(status.lastError, null);
     assert.ok(!('provider' in status));
     assert.ok(!('providerMessageId' in status));
+  });
+
+  it('sends welcome mail directly when the outbox table is missing', async () => {
+    seedMember({ status: 'approved' });
+    state.outboxMissing = true;
+    const result = await emailService.enqueueWelcomeEmailOnApproval(
+      '11111111-1111-1111-1111-111111111111',
+    );
+    assert.equal(result.queued, true);
+    assert.equal(result.reason, 'sent_direct');
+    assert.equal(mockSent.length, 1);
+    assert.match(mockSent[0].subject, /Welcome to Keepers Adventures/);
+    assert.equal(state.deliveries.size, 0);
+    const status = await emailService.getWelcomeEmailDelivery(
+      '11111111-1111-1111-1111-111111111111',
+    );
+    assert.equal(status, null);
   });
 
   it('resolves Ranger / Pre-Ranger labels from role codes', () => {

@@ -33,6 +33,27 @@ describe("P4 admin community ecosystem nav", () => {
     }
   });
 
+  it("community admin page lists posts and lets admins delete them", () => {
+    const page = readFileSync(
+      join(root, "app/(admin)/community/page.tsx"),
+      "utf8",
+    );
+    assert.match(page, /\/community\/posts/);
+    assert.match(page, /api\.delete\(`\/community\/posts\/\$\{/);
+    assert.match(page, /Delete post/);
+    assert.match(page, /ConfirmDialog/);
+  });
+
+  it("marketplace admin page is classifieds moderation, not checkout", () => {
+    const page = readFileSync(
+      join(root, "app/(admin)/marketplace/page.tsx"),
+      "utf8",
+    );
+    assert.match(page, /Keepers does not process Marketplace payments/);
+    assert.doesNotMatch(page, /\/marketplace\/orders/);
+    assert.doesNotMatch(page, /Recent orders/);
+  });
+
   it("preserves Adventure Academy under Content", () => {
     const sidebar = readFileSync(
       join(root, "components/admin/Sidebar.tsx"),

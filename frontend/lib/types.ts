@@ -204,7 +204,10 @@ export type Trip = {
   }>;
   maxParticipants?: number;
   registeredCount?: number;
+  occupiedCount?: number;
   waitlistCount?: number;
+  registrationClosed?: boolean;
+  lifecyclePhase?: string;
   vehicleRequirements?: string | null;
   instructions?: string | null;
   routeSummary?: string | null;

@@ -3,14 +3,19 @@ const { AppError } = require('../utils/AppError');
 const { assertPermission, hasPermission } = require('../middleware/auth');
 const { writeAudit } = require('./auditService');
 const { createNotification } = require('./notificationService');
+const { anonymizedAuthor, isDeletedProfile } = require('../utils/deletedIdentity');
 
 function mapAuthor(row) {
+  if (isDeletedProfile(row)) {
+    return anonymizedAuthor(row.author_id || row.id);
+  }
   return {
     id: row.author_id || row.id,
     firstName: row.first_name || null,
     lastName: row.last_name || null,
     username: row.username || null,
     avatarUrl: row.avatar_url || null,
+    deleted: false,
   };
 }
 
@@ -58,6 +63,66 @@ async function loadMedia(postIds) {
   return map;
 }
 
+async function listAdminPosts(actor, filters = {}) {
+  assertPermission(actor, 'community.moderate');
+  const params = [];
+  const where = [`p.deleted_at IS NULL`, `p.status <> 'removed'`];
+  const status = String(filters.status || '').trim();
+  if (status) {
+    if (!['draft', 'published', 'hidden'].includes(status)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid status');
+    }
+    params.push(status);
+    where.push(`p.status = $${params.length}`);
+  }
+  const q = String(filters.q || '').trim();
+  if (q) {
+    params.push(`%${q}%`);
+    where.push(
+      `(p.body ILIKE $${params.length}
+        OR mp.first_name ILIKE $${params.length}
+        OR mp.last_name ILIKE $${params.length}
+        OR mp.username ILIKE $${params.length})`,
+    );
+  }
+  const lim = Math.min(Number(filters.limit) || 50, 100);
+  const page = Math.max(Number(filters.page) || 1, 1);
+  const offset = (page - 1) * lim;
+  const whereSql = where.join(' AND ');
+
+  const countRes = await query(
+    `SELECT COUNT(*)::int AS total
+     FROM community_posts p
+     LEFT JOIN member_profiles mp ON mp.id = p.author_id
+     WHERE ${whereSql}`,
+    params,
+  );
+
+  params.push(lim, offset);
+  const res = await query(
+    `SELECT p.*, mp.first_name, mp.last_name, mp.username, mp.avatar_url,
+            mp.deleted_at AS author_deleted_at
+     FROM community_posts p
+     LEFT JOIN member_profiles mp ON mp.id = p.author_id
+     WHERE ${whereSql}
+     ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
+     LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params,
+  );
+  const ids = res.rows.map((r) => r.id);
+  const mediaMap = await loadMedia(ids);
+  return {
+    items: res.rows.map((r) =>
+      mapPost(r, {
+        media: mediaMap.get(r.id) || [],
+      }),
+    ),
+    page,
+    limit: lim,
+    total: countRes.rows[0]?.total || 0,
+  };
+}
+
 async function listFeed(actor, { cursor, limit = 20 } = {}) {
   assertPermission(actor, 'community.read');
   const lim = Math.min(Number(limit) || 20, 50);
@@ -70,7 +135,8 @@ async function listFeed(actor, { cursor, limit = 20 } = {}) {
   }
   params.push(lim);
   const res = await query(
-    `SELECT p.*, mp.first_name, mp.last_name, mp.username, mp.avatar_url
+    `SELECT p.*, mp.first_name, mp.last_name, mp.username, mp.avatar_url,
+            mp.deleted_at AS author_deleted_at
      FROM community_posts p
      JOIN member_profiles mp ON mp.id = p.author_id
      WHERE p.deleted_at IS NULL AND p.status = 'published'
@@ -196,7 +262,8 @@ async function createPost(actor, body = {}, req) {
 async function getPost(actor, id) {
   assertPermission(actor, 'community.read');
   const res = await query(
-    `SELECT p.*, mp.first_name, mp.last_name, mp.username, mp.avatar_url
+    `SELECT p.*, mp.first_name, mp.last_name, mp.username, mp.avatar_url,
+            mp.deleted_at AS author_deleted_at
      FROM community_posts p
      JOIN member_profiles mp ON mp.id = p.author_id
      WHERE p.id = $1 AND p.deleted_at IS NULL`,
@@ -348,7 +415,8 @@ async function listComments(actor, postId, { limit = 40, offset = 0 } = {}) {
   const lim = Math.min(Number(limit) || 40, 100);
   const off = Math.max(Number(offset) || 0, 0);
   const res = await query(
-    `SELECT c.*, mp.first_name, mp.last_name, mp.username, mp.avatar_url
+    `SELECT c.*, mp.first_name, mp.last_name, mp.username, mp.avatar_url,
+            mp.deleted_at AS author_deleted_at
      FROM community_comments c
      JOIN member_profiles mp ON mp.id = c.author_id
      WHERE c.post_id = $1 AND c.deleted_at IS NULL AND c.status = 'visible'
@@ -520,7 +588,7 @@ async function listFollowers(actor, userId, { limit = 40, offset = 0 } = {}) {
     `SELECT mp.id, mp.first_name, mp.last_name, mp.username, mp.avatar_url, f.created_at
      FROM member_follows f
      JOIN member_profiles mp ON mp.id = f.follower_id
-     WHERE f.following_id = $1
+     WHERE f.following_id = $1 AND mp.deleted_at IS NULL
      ORDER BY f.created_at DESC
      LIMIT $2 OFFSET $3`,
     [userId, lim, off],
@@ -545,7 +613,7 @@ async function listFollowing(actor, userId, { limit = 40, offset = 0 } = {}) {
     `SELECT mp.id, mp.first_name, mp.last_name, mp.username, mp.avatar_url, f.created_at
      FROM member_follows f
      JOIN member_profiles mp ON mp.id = f.following_id
-     WHERE f.follower_id = $1
+     WHERE f.follower_id = $1 AND mp.deleted_at IS NULL
      ORDER BY f.created_at DESC
      LIMIT $2 OFFSET $3`,
     [userId, lim, off],
@@ -673,6 +741,7 @@ async function reviewReport(actor, id, body = {}, req) {
 }
 
 module.exports = {
+  listAdminPosts,
   listFeed,
   createPost,
   getPost,
@@ -691,4 +760,5 @@ module.exports = {
   listReports,
   reviewReport,
   mapPost,
+  mapAuthor,
 };

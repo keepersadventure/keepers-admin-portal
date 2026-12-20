@@ -18,11 +18,19 @@ describe('auth transactional email templates', () => {
     assert.match(mail.text, /Alex/);
   });
 
-  it('signup received states pending approval', () => {
-    const mail = buildSignupReceivedEmail({ memberName: 'Sam' });
-    assert.match(mail.subject, /application|received/i);
-    assert.match(mail.html, /pending Admin approval/i);
+  it('signup received states the account is under approval', () => {
+    const mail = buildSignupReceivedEmail({
+      memberName: 'Sam Ranger',
+      logoUrl: 'https://example.com/brand/logo-light.png',
+    });
+    assert.match(mail.subject, /under approval/i);
+    assert.match(mail.html, /under approval/i);
+    assert.match(mail.html, /Sam Ranger/);
+    assert.match(mail.html, /logo-light\.png/);
+    assert.match(mail.html, /welcoming you/i);
     assert.match(mail.html, /notifications@keepersadventures\.com/);
+    assert.match(mail.text, /under approval/i);
+    assert.doesNotMatch(mail.html, /<script/i);
   });
 
   it('account deletion verify includes link and optional OTP', () => {

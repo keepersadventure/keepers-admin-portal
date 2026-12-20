@@ -1,6 +1,11 @@
 const { query } = require('../config/db');
 const { AppError } = require('../utils/AppError');
 const contentService = require('./contentService');
+const {
+  occupiedSeatCount,
+  registrationIsOpen,
+  tripStartPassed,
+} = require('./tripLifecycle');
 
 const PUBLIC_LEGAL_SLUGS = new Set(['terms', 'privacy', 'brochure', 'protocols', 'safety-briefing']);
 
@@ -37,14 +42,17 @@ function normalizeTripScope(scope) {
   return 'published';
 }
 
-function registrationAvailability({ status, registeredCount, maxParticipants }) {
-  if (status !== 'published') return 'unavailable';
-  if (maxParticipants != null && registeredCount >= maxParticipants) return 'full';
+function registrationAvailability(row, occupiedCount, maxParticipants) {
+  if (row.status !== 'published') return 'unavailable';
+  if (!registrationIsOpen(row) || tripStartPassed(row)) return 'unavailable';
+  if (maxParticipants != null && occupiedCount >= maxParticipants) return 'full';
   return 'open';
 }
 
 function mapPublicTrip(row) {
   const registeredCount = Number(row.registered_count || 0);
+  const pendingCount = Number(row.pending_count || 0);
+  const occupiedCount = occupiedSeatCount(registeredCount, pendingCount);
   const maxParticipants =
     row.max_participants == null ? null : Number(row.max_participants);
   return {
@@ -60,11 +68,8 @@ function mapPublicTrip(row) {
     coverImage: row.cover_image_url || null,
     maxParticipants,
     registeredCount,
-    registrationAvailability: registrationAvailability({
-      status: row.status,
-      registeredCount,
-      maxParticipants,
-    }),
+    occupiedCount,
+    registrationAvailability: registrationAvailability(row, occupiedCount, maxParticipants),
     vehicleRequirements: row.vehicle_requirements || null,
     instructions: row.instructions || null,
     routeSummary: row.route_summary || null,
@@ -92,10 +97,7 @@ async function listPublishedTrips({
       `(t.trip_date IS NULL OR t.trip_date >= ${DUBAI_TODAY_SQL})`,
     );
   } else if (tripScope === 'past') {
-    where.push(`t.status IN ('published', 'completed')`);
-    where.push(
-      `(t.status = 'completed' OR (t.trip_date IS NOT NULL AND t.trip_date < ${DUBAI_TODAY_SQL}))`,
-    );
+    where.push(`t.status = 'completed'`);
   } else {
     where.push(`t.status = 'published'`);
   }
@@ -125,7 +127,11 @@ async function listPublishedTrips({
             (
               SELECT COUNT(*)::int FROM trip_registrations tr
               WHERE tr.trip_id = t.id AND tr.status = 'registered'
-            ) AS registered_count
+            ) AS registered_count,
+            (
+              SELECT COUNT(*)::int FROM trip_registrations tr
+              WHERE tr.trip_id = t.id AND tr.status = 'pending'
+            ) AS pending_count
      FROM trips t
      WHERE ${where.join(' AND ')}
      ORDER BY ${
@@ -157,7 +163,11 @@ async function getPublishedTrip(id) {
             (
               SELECT COUNT(*)::int FROM trip_registrations tr
               WHERE tr.trip_id = t.id AND tr.status = 'registered'
-            ) AS registered_count
+            ) AS registered_count,
+            (
+              SELECT COUNT(*)::int FROM trip_registrations tr
+              WHERE tr.trip_id = t.id AND tr.status = 'pending'
+            ) AS pending_count
      FROM trips t
      WHERE t.id = $1
        AND t.deleted_at IS NULL

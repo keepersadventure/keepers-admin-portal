@@ -93,21 +93,24 @@ export default function DeleteAccountPage() {
 
         <Section title="What is deleted">
           When deletion completes we remove your login credentials, anonymize
-          your profile (name, email, phone, avatar, and related personal
-          fields), soft-delete your vehicles and personal media, cancel active
-          trip registrations, withdraw pending membership upgrade requests,
-          remove emergency contacts, social links, notification preferences,
-          roles, push device tokens, and clear user-prefixed files from profile
-          media storage where possible.
+          your profile as Deleted Member (name, email, phone, avatar, and
+          related personal fields), unpublish marketplace listings, cancel
+          upcoming trip registrations, withdraw pending membership upgrade
+          requests, remove emergency contacts, social links, notification
+          preferences, roles, push device tokens, and clear personal profile
+          media where it is no longer needed.
         </Section>
 
         <Section title="What may be retained">
-          An anonymized membership record is kept so trip history, attendance,
-          ratings, reviews, chat messages tied to trips, achievements, and
-          related club operational records remain intact for safety and club
-          continuity. Owned or organized trips are not automatically cancelled
-          or reassigned by self-serve deletion. Chat media in shared trip
-          conversations is generally retained as part of those conversations.
+          An anonymized membership record is kept so community posts, comments,
+          chat history, historical trip attendance, ratings, reviews,
+          achievements, and related club operational records remain intact for
+          safety and club continuity. Other members still see those discussions
+          with the author shown as Deleted Member. Owned or organized trips are
+          not automatically cancelled or reassigned by self-serve deletion;
+          admins are notified when an upcoming organizer account is deleted.
+          Chat media in shared conversations is generally retained as part of
+          those conversations.
           There is no automatic time-based purge of that retained history in
           the current system.
         </Section>

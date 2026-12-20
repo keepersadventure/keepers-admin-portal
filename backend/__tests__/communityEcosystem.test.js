@@ -126,6 +126,22 @@ describe('P4 community integration hooks', () => {
     assert.match(tripSrc, /onTripAttendanceConfirmed/);
   });
 
+  it('admin community routes list and delete posts', () => {
+    const routesSrc = fs.readFileSync(
+      path.join(__dirname, '../src/routes/communityRoutes.js'),
+      'utf8',
+    );
+    const serviceSrc = fs.readFileSync(
+      path.join(__dirname, '../src/services/communityService.js'),
+      'utf8',
+    );
+    assert.match(routesSrc, /router\.get\(\s*'\/posts'/);
+    assert.match(routesSrc, /listAdminPosts/);
+    assert.match(routesSrc, /router\.delete\(\s*'\/posts\/:id'/);
+    assert.match(serviceSrc, /async function listAdminPosts/);
+    assert.match(serviceSrc, /community\.moderate/);
+  });
+
   it('createPost issues community_contributor stamp idempotently keyed', () => {
     const communitySrc = fs.readFileSync(
       path.join(__dirname, '../src/services/communityService.js'),

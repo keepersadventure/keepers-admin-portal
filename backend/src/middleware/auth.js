@@ -65,6 +65,15 @@ async function authenticate(req, res, next) {
     }
 
     const ctx = await loadAuthContext(data.user.id);
+    if (!ctx.profile) {
+      const gone = await query(
+        `SELECT id FROM member_profiles WHERE id = $1 AND deleted_at IS NOT NULL`,
+        [data.user.id],
+      );
+      if (gone.rows[0]) {
+        return fail(res, 403, 'ACCOUNT_DELETED', 'This account has been permanently deleted');
+      }
+    }
     req.user = {
       id: data.user.id,
       email: data.user.email,

@@ -216,15 +216,16 @@ async function listMembers({
 
   return {
     items: result.rows.map((row) => {
+      const deleted = Boolean(row.deleted_at);
       const item = {
         id: row.id,
-        firstName: row.first_name,
-        lastName: row.last_name,
-        name: `${row.first_name} ${row.last_name}`.trim(),
+        firstName: deleted ? 'Deleted' : row.first_name,
+        lastName: deleted ? 'Member' : row.last_name,
+        name: deleted ? 'Deleted Member' : `${row.first_name} ${row.last_name}`.trim(),
         username: row.username,
-        nationality: row.nationality,
-        avatar: row.avatar_url,
-        status: row.deleted_at ? 'deleted' : row.status,
+        nationality: deleted ? null : row.nationality,
+        avatar: deleted ? null : row.avatar_url,
+        status: deleted ? 'deleted' : row.status,
         completedTrips: row.completed_trips,
         membership: membershipLabel(row),
         membershipCode: row.membership_code,
@@ -233,11 +234,11 @@ async function listMembers({
           row.membership_rank != null ? Number(row.membership_rank) : null,
         roles: row.roles || [],
         marshallSpecializations: specsByUser.get(row.id) || [],
-        vehicle: row.vehicle,
+        vehicle: deleted ? null : row.vehicle,
         createdAt: row.created_at,
         deletedAt: row.deleted_at || null,
       };
-      if (includeContactPii) {
+      if (includeContactPii && !deleted) {
         item.email = row.email;
         item.phone = row.phone;
       }
@@ -265,6 +266,69 @@ async function getMemberById(id, viewer) {
   );
   if (!res.rows[0]) throw new AppError(404, 'NOT_FOUND', 'Member not found');
   const mp = res.rows[0];
+
+  if (mp.deleted_at) {
+    const tripsCompleted = await query(
+      `SELECT t.id, t.title, t.trip_date, t.destination
+       FROM trip_attendance ta
+       JOIN trips t ON t.id = ta.trip_id
+       WHERE ta.user_id = $1
+         AND ta.attended = TRUE
+         AND t.status = 'completed'
+         AND t.deleted_at IS NULL
+       ORDER BY t.trip_date DESC`,
+      [id],
+    );
+    return {
+      id: mp.id,
+      firstName: 'Deleted',
+      lastName: 'Member',
+      name: 'Deleted Member',
+      username: mp.username,
+      status: 'deleted',
+      membershipNumber: null,
+      interests: [],
+      homepagePreferences: {},
+      completedTrips: mp.completed_trips,
+      membership: membershipLabel(mp),
+      membershipCode: mp.membership_code,
+      membershipRank: mp.membership_rank,
+      membershipRankGroup: mp.membership_rank_group || null,
+      roles: [],
+      marshallSpecializations: [],
+      vehicle: null,
+      vehicles: [],
+      social: {},
+      emergencyContacts: [],
+      privacy: { showVehicle: false, showSocial: false },
+      ratings: {
+        ratingsReceived: 0,
+        overallAverage: null,
+        categoryAverages: [],
+      },
+      reputation: null,
+      marshallReviews: {
+        reviewCount: 0,
+        averageScore: null,
+        dimensions: {},
+      },
+      achievements: [],
+      attendance: {
+        total: tripsCompleted.rows.length,
+        completedTrips: mp.completed_trips,
+        punctuality: null,
+      },
+      progressionHistory: {},
+      completedTripHistory: tripsCompleted.rows,
+      createdAt: mp.created_at,
+      approvedAt: mp.approved_at,
+      deletedAt: mp.deleted_at,
+      avatar: null,
+      bio: null,
+      nationality: null,
+      gender: null,
+    };
+  }
 
   const roles = await query(
     `SELECT r.code, r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1`,
@@ -1005,6 +1069,30 @@ async function permanentlyDeleteMember(memberId, payload, actor, req) {
     throw new AppError(503, 'AUTH_NOT_CONFIGURED', 'Supabase Auth is not configured');
   }
 
+  const existing = await query(
+    `SELECT id, deleted_at, email FROM member_profiles WHERE id = $1`,
+    [memberId],
+  );
+  if (!existing.rows[0]) {
+    throw new AppError(404, 'NOT_FOUND', 'Member not found');
+  }
+
+  const { permanentlyDeleteAccount } = require('./accountDeletionService');
+
+  // Safe retry: once the profile is locked/anonymized, resume the central workflow.
+  if (existing.rows[0].deleted_at) {
+    const result = await permanentlyDeleteAccount(memberId, req, {
+      source: 'admin_permanent_delete',
+      requestedBy: actor.id,
+    });
+    return {
+      id: memberId,
+      permanentlyDeleted: true,
+      tripDecisions: [],
+      storageCleanupPending: Boolean(result.storageCleanupPending),
+    };
+  }
+
   const impact = await getDeletionImpact(memberId, actor);
   const confirmEmail = (payload.confirmEmail || '').trim().toLowerCase();
   if (!confirmEmail || confirmEmail !== String(impact.member.email || '').toLowerCase()) {
@@ -1140,152 +1228,8 @@ async function permanentlyDeleteMember(memberId, payload, actor, req) {
         decisions.push({ tripId: trip.id, action: 'retain_admin', newOrganizerId: actor.id });
       }
     }
-
-    // Reassign NOT NULL auth.users FKs so Auth deletion is not blocked
-    await client.query(
-      `UPDATE trip_attendance SET marked_by = $2 WHERE marked_by = $1`,
-      [memberId, actor.id],
-    );
-    await client.query(
-      `UPDATE trip_rating_history SET changed_by = $2 WHERE changed_by = $1`,
-      [memberId, actor.id],
-    );
-
-    // Null nullable auth.users FKs that would block auth.users deletion
-    await client.query(
-      `UPDATE trips SET created_by = NULL WHERE created_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE trips SET updated_by = NULL WHERE updated_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE trip_pre_marshall_assignments SET assigned_by = NULL WHERE assigned_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE user_roles SET assigned_by = NULL WHERE assigned_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE member_profiles SET approved_by = NULL WHERE approved_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE member_profiles SET rejected_by = NULL WHERE rejected_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE member_profiles SET suspended_by = NULL WHERE suspended_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE trip_registrations SET reviewed_by = NULL WHERE reviewed_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE membership_upgrade_requests SET reviewed_by = NULL WHERE reviewed_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE membership_history SET changed_by = NULL WHERE changed_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE trip_media SET uploaded_by = NULL WHERE uploaded_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE member_media SET uploaded_by = NULL WHERE uploaded_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE hero_slides SET created_by = NULL WHERE created_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE gallery_items SET created_by = NULL WHERE created_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE sponsors SET created_by = NULL WHERE created_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE sponsors SET updated_by = NULL WHERE updated_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE events SET created_by = NULL WHERE created_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE announcements SET created_by = NULL WHERE created_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE announcements SET updated_by = NULL WHERE updated_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE documents SET updated_by = NULL WHERE updated_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE app_settings SET updated_by = NULL WHERE updated_by = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE audit_logs SET actor_id = NULL WHERE actor_id = $1`,
-      [memberId],
-    );
-
-    await client.query(`DELETE FROM trip_pre_marshall_assignments WHERE user_id = $1`, [
-      memberId,
-    ]);
-    await client.query(
-      `UPDATE trip_registrations
-       SET status = 'cancelled', cancelled_at = NOW(), updated_at = NOW()
-       WHERE user_id = $1 AND status IN ('registered', 'waitlist', 'pending')`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE membership_upgrade_requests
-       SET status = 'withdrawn', updated_at = NOW()
-       WHERE member_id = $1 AND status = 'pending'`,
-      [memberId],
-    );
-    await client.query(`DELETE FROM user_roles WHERE user_id = $1`, [memberId]);
-    await client.query(`DELETE FROM social_links WHERE user_id = $1`, [memberId]);
-    await client.query(`DELETE FROM emergency_contacts WHERE user_id = $1`, [memberId]);
-    await client.query(`DELETE FROM notification_preferences WHERE user_id = $1`, [memberId]);
-    await client.query(`DELETE FROM notifications WHERE user_id = $1`, [memberId]);
-    await client.query(
-      `UPDATE vehicles SET deleted_at = NOW(), image_url = NULL WHERE user_id = $1`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE member_media SET deleted_at = NOW() WHERE user_id = $1 AND deleted_at IS NULL`,
-      [memberId],
-    );
-    await client.query(
-      `UPDATE member_profiles SET
-         deleted_at = NOW(),
-         status = 'suspended',
-         email = $2,
-         phone = NULL,
-         avatar_url = NULL,
-         first_name = 'Deleted',
-         last_name = 'Member',
-         username = $3,
-         bio = NULL
-       WHERE id = $1`,
-      [memberId, `deleted+${memberId}@keepers.invalid`, `deleted_${memberId.slice(0, 8)}`],
-    );
   });
 
-  // Best-effort participant notifications for cancelled organizer trips
   for (const item of cancelNotify) {
     for (const userId of item.userIds) {
       try {
@@ -1302,62 +1246,10 @@ async function permanentlyDeleteMember(memberId, payload, actor, req) {
     }
   }
 
-  let storageFailed = false;
-  try {
-    for (const bucket of ['avatars', 'vehicles', 'gallery', 'documents', 'trips']) {
-      const listed = await admin.storage.from(bucket).list(memberId, { limit: 100 });
-      if (listed.data?.length) {
-        const paths = listed.data.map((f) => `${memberId}/${f.name}`);
-        const { error } = await admin.storage.from(bucket).remove(paths);
-        if (error) storageFailed = true;
-      }
-    }
-  } catch {
-    storageFailed = true;
-  }
-
-  try {
-    if (typeof admin.auth.admin.signOut === 'function') {
-      await admin.auth.admin.signOut(memberId, 'global');
-    }
-  } catch {
-    // continue — deleteUser is authoritative
-  }
-
-  const { error: deleteError } = await admin.auth.admin.deleteUser(memberId);
-  if (deleteError) {
-    await writeAudit({
-      actorId: actor.id,
-      action: 'member.permanent_delete.partial',
-      entityType: 'member_profiles',
-      entityId: memberId,
-      metadata: {
-        roleCodes,
-        decisions,
-        authDeleteError: deleteError.message,
-        storageFailed,
-      },
-      req,
-    });
-    throw new AppError(
-      500,
-      'DELETE_PARTIAL',
-      `Profile scrubbed but Auth deletion failed: ${deleteError.message}`,
-    );
-  }
-
-  await writeAudit({
-    actorId: actor.id,
-    action: 'member.permanent_delete',
-    entityType: 'member_profiles',
-    entityId: memberId,
-    metadata: {
-      roleCodes,
-      decisions,
-      storageFailed,
-      previousEmailDomain: String(impact.member.email || '').split('@')[1] || null,
-    },
-    req,
+  const result = await permanentlyDeleteAccount(memberId, req, {
+    source: 'admin_permanent_delete',
+    requestedBy: actor.id,
+    tripDecisions: decisions,
   });
 
   cachePresets.member('member.permanent_delete');
@@ -1367,7 +1259,7 @@ async function permanentlyDeleteMember(memberId, payload, actor, req) {
     id: memberId,
     permanentlyDeleted: true,
     tripDecisions: decisions,
-    storageCleanupPending: storageFailed,
+    storageCleanupPending: Boolean(result.storageCleanupPending),
   };
 }
 

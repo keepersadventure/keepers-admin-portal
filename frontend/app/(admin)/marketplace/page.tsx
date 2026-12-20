@@ -27,15 +27,6 @@ type MarketplaceListing = {
   createdAt: string;
 };
 
-type MarketplaceOrder = {
-  id: string;
-  buyerId: string;
-  status: string;
-  totalCents: number;
-  currency: string;
-  createdAt: string;
-};
-
 type CategoryItem = {
   id: string;
   slug: string;
@@ -83,13 +74,6 @@ export default function MarketplaceAdminPage() {
     { staleTime: 8_000 },
   );
 
-  const ordersQuery = useAdminQuery(
-    ["marketplace", "orders"],
-    (signal) =>
-      api.get<{ items: MarketplaceOrder[] }>("/marketplace/orders", { signal }),
-    { staleTime: 8_000 },
-  );
-
   const categoriesById = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of categoriesQuery.data?.items || []) {
@@ -99,7 +83,6 @@ export default function MarketplaceAdminPage() {
   }, [categoriesQuery.data?.items]);
 
   const listings = listingsQuery.data?.items || [];
-  const orders = ordersQuery.data?.items || [];
 
   async function moderateListing(
     id: string,
@@ -153,7 +136,7 @@ export default function MarketplaceAdminPage() {
     },
     {
       key: "inventory",
-      header: "Stock",
+      header: "Qty listed",
       cell: (r) => r.inventory,
     },
     {
@@ -209,39 +192,11 @@ export default function MarketplaceAdminPage() {
     },
   ];
 
-  const orderColumns: DataColumn<MarketplaceOrder>[] = [
-    {
-      key: "id",
-      header: "Order",
-      cell: (r) => r.id,
-    },
-    {
-      key: "buyer",
-      header: "Buyer",
-      cell: (r) => r.buyerId,
-    },
-    {
-      key: "total",
-      header: "Total",
-      cell: (r) => formatMoney(r.totalCents, r.currency),
-    },
-    {
-      key: "status",
-      header: "Status",
-      cell: (r) => <StatusBadge status={r.status} />,
-    },
-    {
-      key: "created",
-      header: "Placed",
-      cell: (r) => formatDateTime(r.createdAt),
-    },
-  ];
-
   return (
     <div className="space-y-8">
       <PageHeader
         title="Marketplace"
-        subtitle="Moderate seller listings and review recent orders."
+        subtitle="Moderate member classifieds. Buyers and sellers arrange price, pickup and payment directly. Keepers does not process Marketplace payments."
       />
 
       <section className="space-y-3">
@@ -274,21 +229,6 @@ export default function MarketplaceAdminPage() {
           error={listingsQuery.error}
           emptyTitle="No listings for this filter"
           emptyDescription="Seller submissions appear here for review."
-        />
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm uppercase tracking-[0.14em] text-[var(--keepers-muted)]">
-          Recent orders
-        </h2>
-        <DataTable
-          columns={orderColumns}
-          rows={orders}
-          loading={ordersQuery.loading}
-          refreshing={ordersQuery.refreshing}
-          error={ordersQuery.error}
-          emptyTitle="No marketplace orders yet"
-          emptyDescription="Orders are listed when members complete checkout in the app."
         />
       </section>
     </div>

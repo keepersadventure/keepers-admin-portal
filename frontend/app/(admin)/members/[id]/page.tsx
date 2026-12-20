@@ -150,7 +150,11 @@ function MemberDetailInner() {
     <div>
       <PageHeader
         title={data.name}
-        subtitle={`@${data.username} · ${data.email}`}
+        subtitle={
+          data.status === "deleted"
+            ? "Deleted Member · personal details removed"
+            : `@${data.username} · ${data.email}`
+        }
         actions={
           <Link href="/members" className="btn btn-secondary">
             Back to members
@@ -161,6 +165,16 @@ function MemberDetailInner() {
       {message ? (
         <div className="mb-6">
           <Alert>{message}</Alert>
+        </div>
+      ) : null}
+
+      {data.status === "deleted" ? (
+        <div className="mb-6">
+          <Alert>
+            This account is deleted and anonymized. Personal profile details are
+            no longer available. Historical trip attendance remains for club
+            records. Deleted accounts cannot be reactivated.
+          </Alert>
         </div>
       ) : null}
 
@@ -178,7 +192,7 @@ function MemberDetailInner() {
               <dt className="text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
                 Phone
               </dt>
-              <dd className="mt-1 m-0">{data.phone || "—"}</dd>
+              <dd className="mt-1 m-0">{data.status === "deleted" ? "Removed" : data.phone || "—"}</dd>
             </div>
             <div>
               <dt className="text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
@@ -278,6 +292,7 @@ function MemberDetailInner() {
         </section>
 
         <div className="space-y-6">
+          {data.status !== "deleted" ? (
           <section className="glass-panel p-6">
             <h3 className="font-display m-0 text-xl">Membership status</h3>
             <label className="mt-4 block">
@@ -333,7 +348,9 @@ function MemberDetailInner() {
               deletion with trip reassignment.
             </p>
           </section>
+          ) : null}
 
+          {data.status !== "deleted" ? (
           <section className="glass-panel p-6">
             <h3 className="font-display m-0 text-xl">Roles</h3>
             <ul className="mt-4 list-none space-y-2 p-0">
@@ -375,7 +392,9 @@ function MemberDetailInner() {
               </button>
             </form>
           </section>
+          ) : null}
 
+          {data.status !== "deleted" ? (
           <section className="glass-panel p-6">
             <h3 className="font-display m-0 text-xl">Ranger specializations</h3>
             <p className="mt-2 mb-4 text-sm text-[var(--keepers-muted)]">
@@ -415,6 +434,7 @@ function MemberDetailInner() {
               </>
             )}
           </section>
+          ) : null}
         </div>
       </div>
     </div>

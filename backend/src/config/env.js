@@ -44,7 +44,7 @@ const env = {
     'https://keepers-admin-portal.vercel.app/delete-account/verify',
 
   /**
-   * Transactional email (welcome on Admin approval).
+   * Transactional email (signup under-approval + welcome on Admin approval).
    * Provider: none | console | resend | smtp. Credentials stay backend-only.
    * status=sent means the provider accepted the API request — not inbox delivery proof.
    */
