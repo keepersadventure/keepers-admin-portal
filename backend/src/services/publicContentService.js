@@ -4,14 +4,37 @@ const contentService = require('./contentService');
 
 const PUBLIC_LEGAL_SLUGS = new Set(['terms', 'privacy', 'brochure', 'protocols', 'safety-briefing']);
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const DUBAI_TODAY_SQL = `(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dubai')::date`;
+
 function toDateOnly(value) {
   if (!value) return null;
   if (typeof value === 'string') return value.slice(0, 10);
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
   try {
-    return value.toISOString().slice(0, 10);
+    return String(value).slice(0, 10);
   } catch {
     return null;
   }
+}
+
+function isUuid(value) {
+  return UUID_RE.test(String(value || ''));
+}
+
+function normalizeTripScope(scope) {
+  const value = String(scope || 'published').trim().toLowerCase();
+  if (value === 'upcoming' || value === 'past' || value === 'published') {
+    return value;
+  }
+  return 'published';
 }
 
 function registrationAvailability({ status, registeredCount, maxParticipants }) {
@@ -55,11 +78,27 @@ async function listPublishedTrips({
   difficulty = null,
   limit = 12,
   offset = 0,
+  scope = 'published',
 } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 12, 1), 50);
   const safeOffset = Math.max(Number(offset) || 0, 0);
+  const tripScope = normalizeTripScope(scope);
   const params = [];
-  const where = [`t.deleted_at IS NULL`, `t.status = 'published'`];
+  const where = [`t.deleted_at IS NULL`];
+
+  if (tripScope === 'upcoming') {
+    where.push(`t.status = 'published'`);
+    where.push(
+      `(t.trip_date IS NULL OR t.trip_date >= ${DUBAI_TODAY_SQL})`,
+    );
+  } else if (tripScope === 'past') {
+    where.push(`t.status IN ('published', 'completed')`);
+    where.push(
+      `(t.status = 'completed' OR (t.trip_date IS NOT NULL AND t.trip_date < ${DUBAI_TODAY_SQL}))`,
+    );
+  } else {
+    where.push(`t.status = 'published'`);
+  }
 
   if (q && String(q).trim()) {
     params.push(`%${String(q).trim().toLowerCase()}%`);
@@ -80,7 +119,7 @@ async function listPublishedTrips({
 
   const res = await query(
     `SELECT t.id, t.title, t.description, t.destination, t.meeting_point,
-            t.trip_date, t.trip_time, t.difficulty, t.category, t.cover_image_url,
+            TO_CHAR(t.trip_date, 'YYYY-MM-DD') AS trip_date, t.trip_time, t.difficulty, t.category, t.cover_image_url,
             t.max_participants, t.vehicle_requirements, t.instructions,
             t.route_summary, t.location_label, t.status,
             (
@@ -89,7 +128,11 @@ async function listPublishedTrips({
             ) AS registered_count
      FROM trips t
      WHERE ${where.join(' AND ')}
-     ORDER BY t.trip_date ASC NULLS LAST, t.created_at DESC
+     ORDER BY ${
+       tripScope === 'past'
+         ? 't.trip_date DESC NULLS LAST, t.created_at DESC'
+         : 't.trip_date ASC NULLS LAST, t.created_at DESC'
+     }
      LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
     params,
   );
@@ -102,9 +145,13 @@ async function listPublishedTrips({
 }
 
 async function getPublishedTrip(id) {
+  if (!isUuid(id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Adventure not found');
+  }
+
   const res = await query(
     `SELECT t.id, t.title, t.description, t.destination, t.meeting_point,
-            t.trip_date, t.trip_time, t.difficulty, t.category, t.cover_image_url,
+            TO_CHAR(t.trip_date, 'YYYY-MM-DD') AS trip_date, t.trip_time, t.difficulty, t.category, t.cover_image_url,
             t.max_participants, t.vehicle_requirements, t.instructions,
             t.route_summary, t.location_label, t.status,
             (
@@ -112,7 +159,9 @@ async function getPublishedTrip(id) {
               WHERE tr.trip_id = t.id AND tr.status = 'registered'
             ) AS registered_count
      FROM trips t
-     WHERE t.id = $1 AND t.deleted_at IS NULL AND t.status = 'published'`,
+     WHERE t.id = $1
+       AND t.deleted_at IS NULL
+       AND t.status IN ('published', 'completed')`,
     [id],
   );
   if (!res.rows[0]) throw new AppError(404, 'NOT_FOUND', 'Adventure not found');
@@ -197,6 +246,8 @@ async function listPublicAcademyManuals() {
 
 async function getPublicSiteSettings() {
   let supportEmail = 'support@keepers.ae';
+  let contactEmail = 'hello@keepersadventures.ae';
+  let instagramUrl = 'https://www.instagram.com/keepersadventure/';
   try {
     const res = await query(
       `SELECT value FROM app_settings WHERE key = 'support_email' LIMIT 1`,
@@ -211,10 +262,20 @@ async function getPublicSiteSettings() {
   } catch {
     // keep default
   }
+  try {
+    const websiteContentService = require('./websiteContentService');
+    const published = await websiteContentService.getPublishedWebsiteContent();
+    const contact = published.sections?.contact;
+    if (contact?.supportEmail) supportEmail = contact.supportEmail;
+    if (contact?.helloEmail) contactEmail = contact.helloEmail;
+    if (contact?.instagramUrl) instagramUrl = contact.instagramUrl;
+  } catch {
+    // website CMS keys are optional
+  }
   return {
     supportEmail,
-    contactEmail: 'hello@keepersadventures.ae',
-    instagramUrl: 'https://www.instagram.com/keepersadventure/',
+    contactEmail,
+    instagramUrl,
   };
 }
 

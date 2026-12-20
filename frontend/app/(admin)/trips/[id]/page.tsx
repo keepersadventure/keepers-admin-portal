@@ -21,6 +21,7 @@ import {
 import { mapsSearchUrl, parseMapsUrl } from "@/lib/mapsLinks";
 import { TripConvoyPanel } from "@/components/admin/TripConvoyPanel";
 import { CategoryMultiSelect } from "@/components/admin/CategoryMultiSelect";
+import { MediaPicker } from "@/components/ui/MediaPicker";
 import {
   ATTENDANCE_STATUSES,
   labelForAttendanceStatus,
@@ -256,6 +257,11 @@ function TripDetailInner() {
             "junior_1",
         ),
         instructions: String(fd.get("instructions") || ""),
+        routeSummary: String(fd.get("routeSummary") || ""),
+        vehicleRequirements: String(fd.get("vehicleRequirements") || ""),
+        date: String(fd.get("date") || data.date || "").slice(0, 10),
+        time: String(fd.get("time") || data.time || "") || undefined,
+        maxParticipants: Number(fd.get("maxParticipants") || data.maxParticipants || 0) || undefined,
         coverImage: coverImage.trim() || String(fd.get("coverImage") || data.coverImage || "") || undefined,
         location: {
           label:
@@ -290,6 +296,20 @@ function TripDetailInner() {
       await afterTripMutation(queryClient);
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : "Failed to attach media");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeMedia(mediaId: string) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await api.delete(`/trips/${id}/media/${mediaId}`);
+      setMessage("Media removed");
+      await afterTripMutation(queryClient);
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : "Failed to remove media");
     } finally {
       setBusy(false);
     }
@@ -357,6 +377,40 @@ function TripDetailInner() {
                 className="admin-input"
                 name="destination"
                 defaultValue={data.destination}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
+                Date
+              </span>
+              <input
+                className="admin-input"
+                type="date"
+                name="date"
+                defaultValue={String(data.date || "").slice(0, 10)}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
+                Time
+              </span>
+              <input
+                className="admin-input"
+                type="time"
+                name="time"
+                defaultValue={data.time ? String(data.time).slice(0, 5) : ""}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
+                Capacity
+              </span>
+              <input
+                className="admin-input"
+                type="number"
+                min={1}
+                name="maxParticipants"
+                defaultValue={data.maxParticipants ?? 20}
               />
             </label>
             <label className="block">
@@ -457,6 +511,26 @@ function TripDetailInner() {
             </label>
             <label className="block">
               <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
+                Route summary
+              </span>
+              <textarea
+                className="admin-textarea"
+                name="routeSummary"
+                defaultValue={data.routeSummary || ""}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
+                Vehicle requirements
+              </span>
+              <textarea
+                className="admin-textarea"
+                name="vehicleRequirements"
+                defaultValue={data.vehicleRequirements || ""}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
                 Instructions
               </span>
               <textarea
@@ -465,18 +539,12 @@ function TripDetailInner() {
                 defaultValue={data.instructions || ""}
               />
             </label>
-            <label className="block">
-              <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
-                Cover image URL
-              </span>
-              <input
-                className="admin-input"
-                name="coverImage"
-                value={coverImage}
-                onChange={(e) => setCoverImage(e.target.value)}
-                placeholder="Upload via Media, then paste URL"
-              />
-            </label>
+            <MediaPicker
+              label="Cover image"
+              bucket="trips"
+              value={coverImage}
+              onChange={setCoverImage}
+            />
             <button type="submit" className="btn btn-secondary" disabled={busy}>
               Save changes
             </button>
@@ -485,19 +553,14 @@ function TripDetailInner() {
           <form onSubmit={attachMedia} className="mt-8 border-t border-[var(--keepers-line)] pt-6 space-y-4">
             <h3 className="font-display m-0 text-xl">Trip media</h3>
             <p className="m-0 text-sm text-[var(--keepers-muted)]">
-              Attach highlight images or videos (mp4/mov/webm). Upload in Media first if needed.
+              Attach highlight images or videos (mp4/mov/webm). Multiple images can appear on the public adventure page.
             </p>
-            <label className="block">
-              <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
-                Media URL
-              </span>
-              <input
-                className="admin-input"
-                value={mediaUrl}
-                onChange={(e) => setMediaUrl(e.target.value)}
-                placeholder="https://..."
-              />
-            </label>
+            <MediaPicker
+              label="Trip media"
+              bucket="trips"
+              value={mediaUrl}
+              onChange={setMediaUrl}
+            />
             <label className="block">
               <span className="mb-2 block text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
                 Type
@@ -517,8 +580,20 @@ function TripDetailInner() {
             {(data.media || []).length > 0 ? (
               <ul className="m-0 list-none space-y-2 p-0">
                 {(data.media || []).map((m: { id?: string; media_type?: string; public_url?: string }) => (
-                  <li key={m.id || m.public_url} className="text-sm text-[var(--keepers-muted)]">
-                    {(m.media_type || "image").toUpperCase()} · {m.public_url}
+                  <li key={m.id || m.public_url} className="flex items-center justify-between gap-3 text-sm text-[var(--keepers-muted)]">
+                    <span>
+                      {(m.media_type || "image").toUpperCase()} · {m.public_url}
+                    </span>
+                    {m.id ? (
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        disabled={busy}
+                        onClick={() => void removeMedia(m.id as string)}
+                      >
+                        Remove
+                      </button>
+                    ) : null}
                   </li>
                 ))}
               </ul>

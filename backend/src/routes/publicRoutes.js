@@ -3,6 +3,7 @@ const rateLimit = require('express-rate-limit');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ok } = require('../utils/response');
 const publicContentService = require('../services/publicContentService');
+const websiteContentService = require('../services/websiteContentService');
 
 const router = express.Router();
 
@@ -32,6 +33,7 @@ router.get(
       difficulty: req.query.difficulty || null,
       limit: req.query.limit,
       offset: req.query.offset,
+      scope: req.query.scope || 'published',
     });
     return ok(res, data);
   }),
@@ -77,6 +79,25 @@ router.get(
   asyncHandler(async (_req, res) => {
     const data = await publicContentService.listPublicAcademyManuals();
     return ok(res, { items: data });
+  }),
+);
+
+router.get(
+  '/website',
+  asyncHandler(async (_req, res) => {
+    const data = await websiteContentService.getPublishedWebsiteContent();
+    return ok(res, data);
+  }),
+);
+
+router.get(
+  '/website/preview',
+  asyncHandler(async (req, res) => {
+    const data = await websiteContentService.getPreviewSection(req.query.section, {
+      exp: req.query.exp,
+      sig: req.query.sig,
+    });
+    return ok(res, data);
   }),
 );
 

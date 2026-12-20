@@ -54,6 +54,9 @@ export const afterEventMutation = (client: QueryClient) =>
 export const afterSettingsMutation = (client: QueryClient) =>
   invalidateTags(client, ["settings"]);
 
+export const afterWebsiteMutation = (client: QueryClient) =>
+  invalidateTags(client, ["website", "settings"]);
+
 export function prefetchHints() {
   return {
     members: queryKeys.members.all,

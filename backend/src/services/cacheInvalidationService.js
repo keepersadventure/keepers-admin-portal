@@ -18,13 +18,22 @@ function getConfig() {
   return { url, secret };
 }
 
-async function postRevalidate(payload) {
-  const { url, secret } = getConfig();
+function getWebsiteConfig() {
+  const url = (
+    process.env.WEBSITE_REVALIDATE_URL ||
+    env.websiteRevalidateUrl ||
+    ''
+  )
+    .trim()
+    .replace(/\/$/, '');
+  const secret = (process.env.REVALIDATE_SECRET || env.revalidateSecret || '').trim();
+  return { url, secret };
+}
+
+async function postRevalidateTo(url, secret, payload, label) {
   if (!url || !secret) {
     if (env.nodeEnv !== 'production') {
-      console.warn(
-        '[cacheInvalidation] skipped — set NEXT_REVALIDATE_URL and REVALIDATE_SECRET',
-      );
+      console.warn(`[cacheInvalidation] ${label} skipped — missing URL or secret`);
     }
     return { skipped: true };
   }
@@ -54,7 +63,7 @@ async function postRevalidate(payload) {
     } catch (err) {
       lastError = err;
       console.error(
-        `[cacheInvalidation] attempt ${attempt}/${MAX_ATTEMPTS} failed:`,
+        `[cacheInvalidation] ${label} attempt ${attempt}/${MAX_ATTEMPTS} failed:`,
         err instanceof Error ? err.message : err,
       );
       if (attempt < MAX_ATTEMPTS) {
@@ -64,10 +73,56 @@ async function postRevalidate(payload) {
   }
 
   console.error(
-    '[cacheInvalidation] giving up after retries',
+    `[cacheInvalidation] ${label} giving up after retries`,
     lastError instanceof Error ? lastError.message : lastError,
   );
   return { ok: false, error: lastError };
+}
+
+async function postRevalidate(payload) {
+  const { url, secret } = getConfig();
+  if (!url || !secret) {
+    if (env.nodeEnv !== 'production') {
+      console.warn(
+        '[cacheInvalidation] skipped — set NEXT_REVALIDATE_URL and REVALIDATE_SECRET',
+      );
+    }
+    return { skipped: true };
+  }
+  return postRevalidateTo(url, secret, payload, 'admin');
+}
+
+const WEBSITE_TAGS = new Set([
+  'website',
+  'trips',
+  'sponsors',
+  'gallery',
+  'carousel',
+  'documents',
+  'academy',
+  'settings',
+]);
+
+const WEBSITE_PATHS = [
+  '/',
+  '/about',
+  '/community',
+  '/garage',
+  '/contact',
+  '/adventures',
+  '/sponsors',
+  '/academy',
+  '/privacy',
+  '/terms',
+];
+
+function shouldInvalidateWebsite(tags) {
+  return (tags || []).some((tag) => WEBSITE_TAGS.has(tag));
+}
+
+async function postWebsiteRevalidate(payload) {
+  const { url, secret } = getWebsiteConfig();
+  return postRevalidateTo(url, secret, payload, 'website');
 }
 
 /**
@@ -86,11 +141,19 @@ function invalidateCache({ tags = [], paths = [], reason } = {}) {
 
   const timer = setTimeout(() => {
     pendingByKey.delete(key);
-    void postRevalidate({
+    const payload = {
       tags: cleanTags,
       paths: cleanPaths,
       reason: reason || undefined,
-    });
+    };
+    void postRevalidate(payload);
+    if (shouldInvalidateWebsite(cleanTags)) {
+      void postWebsiteRevalidate({
+        tags: [...cleanTags, 'website'],
+        paths: [...new Set([...cleanPaths, ...WEBSITE_PATHS])],
+        reason: reason || undefined,
+      });
+    }
   }, 150);
 
   pendingByKey.set(key, timer);
@@ -153,10 +216,17 @@ const presets = {
       paths: ['/settings'],
       reason,
     }),
+  website: (reason) =>
+    invalidateCache({
+      tags: ['website', 'settings'],
+      paths: ['/website', '/settings'],
+      reason,
+    }),
 };
 
 module.exports = {
   invalidateCache,
   postRevalidate,
+  postWebsiteRevalidate,
   presets,
 };

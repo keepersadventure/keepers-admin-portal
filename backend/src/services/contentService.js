@@ -400,6 +400,31 @@ async function upsertGalleryItem(payload, actor, req) {
   return inserted.rows[0];
 }
 
+async function reorderGallery(orderedIds, actor, req) {
+  if (!hasPermission(actor, 'media.manage')) {
+    throw new AppError(403, 'FORBIDDEN', 'Cannot manage gallery');
+  }
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'orderedIds required');
+  }
+  for (let i = 0; i < orderedIds.length; i += 1) {
+    await query(
+      `UPDATE gallery_items SET display_order = $1 WHERE id = $2 AND deleted_at IS NULL`,
+      [i, orderedIds[i]],
+    );
+  }
+  await writeAudit({
+    actorId: actor.id,
+    action: 'gallery_items.reorder',
+    entityType: 'gallery_items',
+    entityId: null,
+    metadata: { count: orderedIds.length },
+    req,
+  });
+  cachePresets.gallery('gallery_items.reorder');
+  return listGallery({ activeOnly: false });
+}
+
 async function deleteGalleryItem(id, actor, req) {
   if (!hasPermission(actor, 'media.manage')) {
     throw new AppError(403, 'FORBIDDEN', 'Cannot manage gallery');
@@ -420,10 +445,13 @@ async function deleteGalleryItem(id, actor, req) {
   return { id, deleted: true };
 }
 
-async function listDocuments() {
+async function listDocuments({ publishedOnly = true } = {}) {
   const res = await query(
     `SELECT id, slug, title, content, document_type, file_url, version, is_published, updated_at
-     FROM documents WHERE is_published = TRUE ORDER BY title`,
+     FROM documents
+     WHERE ($1::boolean = FALSE OR is_published = TRUE)
+     ORDER BY title`,
+    [publishedOnly],
   );
   return res.rows;
 }
@@ -903,6 +931,7 @@ module.exports = {
   deleteHeroSlide,
   listGallery,
   upsertGalleryItem,
+  reorderGallery,
   deleteGalleryItem,
   listDocuments,
   getDocumentBySlug,

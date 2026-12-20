@@ -27,6 +27,7 @@ const env = {
   corsOrigins,
   maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES || 52428800),
   nextRevalidateUrl: required('NEXT_REVALIDATE_URL'),
+  websiteRevalidateUrl: required('WEBSITE_REVALIDATE_URL'),
   revalidateSecret: required('REVALIDATE_SECRET'),
   /**
    * Dedicated HMAC secret for Academy media URLs (P1.1).

@@ -91,6 +91,47 @@ export default function GalleryPage() {
     }
   }
 
+  async function toggleVisibility(item: GalleryItem) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.post("/content/gallery", {
+        id: item.id,
+        image: item.image,
+        caption: item.caption || undefined,
+        displayOrder: item.displayOrder ?? 0,
+        isActive: item.isActive === false,
+        tripId: item.tripId || undefined,
+      });
+      toast.success(item.isActive === false ? "Photo published" : "Photo unpublished");
+      await afterGalleryMutation(queryClient);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed to update visibility");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveItem(index: number, direction: -1 | 1) {
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= items.length || busy) return;
+    const ordered = [...items];
+    const [moved] = ordered.splice(index, 1);
+    ordered.splice(nextIndex, 0, moved);
+    setBusy(true);
+    try {
+      await api.post("/content/gallery/reorder", {
+        orderedIds: ordered.map((item) => item.id),
+      });
+      toast.success("Gallery order updated");
+      await afterGalleryMutation(queryClient);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed to reorder gallery");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(id: string) {
     setBusy(true);
     try {
@@ -116,7 +157,7 @@ export default function GalleryPage() {
     <div>
       <PageHeader
         title="Gallery"
-        subtitle="Photo strip content shown on the Keepers home experience."
+        subtitle="Public website and app gallery. Hidden photos stay unpublished."
         actions={
           <button type="button" className="btn btn-primary" onClick={openCreate}>
             Add photo
@@ -132,7 +173,7 @@ export default function GalleryPage() {
 
       {items.length > 0 ? (
         <div className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${refreshing ? "table-refreshing" : ""}`}>
-          {items.map((item) => (
+          {items.map((item, index) => (
             <article
               key={item.id}
               className="glass-panel cursor-pointer overflow-hidden"
@@ -158,6 +199,20 @@ export default function GalleryPage() {
                   <RowActions
                     actions={[
                       { label: "Edit", onClick: () => openEdit(item) },
+                      {
+                        label: "Move up",
+                        onClick: () => void moveItem(index, -1),
+                        hidden: index === 0,
+                      },
+                      {
+                        label: "Move down",
+                        onClick: () => void moveItem(index, 1),
+                        hidden: index === items.length - 1,
+                      },
+                      {
+                        label: item.isActive === false ? "Publish" : "Unpublish",
+                        onClick: () => void toggleVisibility(item),
+                      },
                       {
                         label: "Remove",
                         onClick: () => setDeleteId(item.id),

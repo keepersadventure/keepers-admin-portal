@@ -3,6 +3,7 @@ const multer = require('multer');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ok, created } = require('../utils/response');
 const contentService = require('../services/contentService');
+const websiteContentService = require('../services/websiteContentService');
 const deviceTokenService = require('../services/deviceTokenService');
 const { env } = require('../config/env');
 const {
@@ -100,6 +101,20 @@ router.post(
   }),
 );
 
+router.post(
+  '/gallery/reorder',
+  authenticate,
+  requirePermission('media.manage'),
+  asyncHandler(async (req, res) => {
+    const data = await contentService.reorderGallery(
+      req.body.orderedIds || req.body.ids,
+      req.user,
+      req,
+    );
+    return ok(res, data, 'Gallery reordered');
+  }),
+);
+
 router.delete(
   '/gallery/:id',
   authenticate,
@@ -161,7 +176,13 @@ router.get(
   authenticate,
   requireApprovedMember,
   asyncHandler(async (req, res) => {
-    const data = await contentService.listDocuments();
+    const { hasPermission } = require('../middleware/auth');
+    const includeUnpublished =
+      req.query.includeUnpublished === 'true' &&
+      hasPermission(req.user, 'documents.manage');
+    const data = await contentService.listDocuments({
+      publishedOnly: !includeUnpublished,
+    });
     return ok(res, data);
   }),
 );
@@ -297,6 +318,84 @@ router.post(
       req,
     );
     return ok(res, data, 'Notifications queued');
+  }),
+);
+
+router.get(
+  '/website',
+  authenticate,
+  requirePermission('settings.manage', 'documents.manage'),
+  asyncHandler(async (req, res) => {
+    const data = await websiteContentService.listAdminSections(req.user);
+    return ok(res, data);
+  }),
+);
+
+router.get(
+  '/website/:section',
+  authenticate,
+  requirePermission('settings.manage', 'documents.manage'),
+  asyncHandler(async (req, res) => {
+    const data = await websiteContentService.getAdminSection(req.params.section, req.user);
+    return ok(res, data);
+  }),
+);
+
+router.put(
+  '/website/:section',
+  authenticate,
+  requirePermission('settings.manage', 'documents.manage'),
+  asyncHandler(async (req, res) => {
+    const data = await websiteContentService.saveDraft(
+      req.params.section,
+      req.body?.payload || req.body,
+      req.user,
+      req,
+    );
+    return ok(res, data, 'Website draft saved');
+  }),
+);
+
+router.post(
+  '/website/:section/publish',
+  authenticate,
+  requirePermission('settings.manage', 'documents.manage'),
+  asyncHandler(async (req, res) => {
+    const incoming = req.body?.payload;
+    const data = await websiteContentService.publishSection(
+      req.params.section,
+      incoming && typeof incoming === 'object' ? incoming : null,
+      req.user,
+      req,
+    );
+    return ok(res, data, 'Website section published');
+  }),
+);
+
+router.post(
+  '/website/:section/unpublish',
+  authenticate,
+  requirePermission('settings.manage', 'documents.manage'),
+  asyncHandler(async (req, res) => {
+    const data = await websiteContentService.unpublishSection(
+      req.params.section,
+      req.user,
+      req,
+    );
+    return ok(res, data, 'Website section unpublished');
+  }),
+);
+
+router.post(
+  '/website/:section/preview-link',
+  authenticate,
+  requirePermission('settings.manage', 'documents.manage'),
+  asyncHandler(async (req, res) => {
+    const data = await websiteContentService.createPreviewLink(
+      req.params.section,
+      req.user,
+    );
+    return ok(res, data, 'Preview link created');
   }),
 );
 

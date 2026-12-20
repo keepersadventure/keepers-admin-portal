@@ -96,6 +96,27 @@ export default function CarouselPage() {
     }
   }
 
+  async function reactivate(slide: HeroSlide) {
+    setBusy(true);
+    try {
+      await api.post("/content/hero-slides", {
+        id: slide.id,
+        title: slide.title || undefined,
+        subtitle: slide.subtitle || undefined,
+        image: slide.image,
+        displayOrder: slide.displayOrder ?? 0,
+        isActive: true,
+        tripId: slide.tripId || undefined,
+      });
+      toast.success("Slide published");
+      await afterCarouselMutation(queryClient);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed to publish slide");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(id: string) {
     setBusy(true);
     try {
@@ -124,7 +145,7 @@ export default function CarouselPage() {
     <div>
       <PageHeader
         title="Carousel"
-        subtitle="Home hero slides shown in the Keepers mobile app."
+        subtitle="Homepage hero slides for the public website and Keepers app."
         actions={
           <button type="button" className="btn btn-primary" onClick={openCreate}>
             Add slide
@@ -168,10 +189,15 @@ export default function CarouselPage() {
                     actions={[
                       { label: "Edit", onClick: () => openEdit(slide) },
                       {
-                        label: "Deactivate",
+                        label: "Unpublish",
                         onClick: () => setDeleteId(slide.id),
                         tone: "danger",
                         hidden: slide.isActive === false,
+                      },
+                      {
+                        label: "Publish",
+                        onClick: () => void reactivate(slide),
+                        hidden: slide.isActive !== false,
                       },
                     ]}
                   />

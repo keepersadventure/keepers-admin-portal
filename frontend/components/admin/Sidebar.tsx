@@ -54,6 +54,7 @@ const NAV_GROUPS = [
   {
     label: "Content",
     items: [
+      { href: "/website", label: "Website" },
       { href: "/carousel", label: "Carousel" },
       { href: "/gallery", label: "Gallery" },
       { href: "/media", label: "Media" },

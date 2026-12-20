@@ -44,6 +44,9 @@ const emptyForm = {
   categories: ["Events"] as TripCategory[],
   maxParticipants: "20",
   coverImage: "",
+  instructions: "",
+  routeSummary: "",
+  vehicleRequirements: "",
   publish: false,
 };
 
@@ -87,6 +90,9 @@ export function TripCreateDrawer({
         category: form.categories[0],
         maxParticipants: Number(form.maxParticipants) || 20,
         coverImage: form.coverImage.trim() || undefined,
+        instructions: form.instructions.trim() || undefined,
+        routeSummary: form.routeSummary.trim() || undefined,
+        vehicleRequirements: form.vehicleRequirements.trim() || undefined,
         publish: form.publish,
         location: {
           label:
@@ -232,6 +238,29 @@ export function TripCreateDrawer({
             onChange={(e) => setForm({ ...form, description: e.target.value })}
           />
         </FormField>
+        <FormField label="Route summary" className="sm:col-span-2">
+          <textarea
+            className="admin-textarea"
+            value={form.routeSummary}
+            onChange={(e) => setForm({ ...form, routeSummary: e.target.value })}
+          />
+        </FormField>
+        <FormField label="Vehicle requirements" className="sm:col-span-2">
+          <textarea
+            className="admin-textarea"
+            value={form.vehicleRequirements}
+            onChange={(e) =>
+              setForm({ ...form, vehicleRequirements: e.target.value })
+            }
+          />
+        </FormField>
+        <FormField label="Instructions" className="sm:col-span-2">
+          <textarea
+            className="admin-textarea"
+            value={form.instructions}
+            onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+          />
+        </FormField>
         <div className="sm:col-span-2">
           <MediaPicker
             label="Cover image"
@@ -277,6 +306,12 @@ export function TripQuickDrawer({
     categories: ["Events"] as TripCategory[],
     requiredMembershipCode: "junior_1",
     coverImage: "",
+    date: "",
+    time: "",
+    maxParticipants: "20",
+    instructions: "",
+    routeSummary: "",
+    vehicleRequirements: "",
   });
   const hydratedFor = useRef<string | null>(null);
 
@@ -319,6 +354,12 @@ export function TripQuickDrawer({
       categories: normalizeTripCategories(data.categories, data.category || "Events"),
       requiredMembershipCode: data.requiredMembershipCode || "junior_1",
       coverImage: data.coverImage || "",
+      date: String(data.date || "").slice(0, 10),
+      time: data.time ? String(data.time).slice(0, 5) : "",
+      maxParticipants: String(data.maxParticipants ?? 20),
+      instructions: data.instructions || "",
+      routeSummary: data.routeSummary || "",
+      vehicleRequirements: data.vehicleRequirements || "",
     });
   }, [data, active]);
 
@@ -358,6 +399,12 @@ export function TripQuickDrawer({
         category: edit.categories[0],
         requiredMembershipCode: edit.requiredMembershipCode,
         coverImage: edit.coverImage.trim() || undefined,
+        date: edit.date,
+        time: edit.time || undefined,
+        maxParticipants: Number(edit.maxParticipants) || undefined,
+        instructions: edit.instructions,
+        routeSummary: edit.routeSummary,
+        vehicleRequirements: edit.vehicleRequirements,
         location: {
           label:
             edit.locationLabel.trim() ||
@@ -367,7 +414,23 @@ export function TripQuickDrawer({
           longitude: parsed.longitude ?? undefined,
         },
       });
-      const next = { ...data, ...updated, ...edit };
+      const next = {
+        ...data,
+        ...updated,
+        title: edit.title,
+        destination: edit.destination,
+        meetingPoint: edit.meetingPoint,
+        description: edit.description,
+        categories: edit.categories,
+        requiredMembershipCode: edit.requiredMembershipCode,
+        coverImage: edit.coverImage,
+        date: edit.date,
+        time: edit.time,
+        maxParticipants: Number(edit.maxParticipants) || data.maxParticipants,
+        instructions: edit.instructions,
+        routeSummary: edit.routeSummary,
+        vehicleRequirements: edit.vehicleRequirements,
+      };
       setData(next);
       onUpdated?.(next);
       await afterTripMutation(queryClient);
@@ -476,6 +539,31 @@ export function TripQuickDrawer({
                 onChange={(e) => setEdit({ ...edit, meetingPoint: e.target.value })}
               />
             </FormField>
+            <FormField label="Date">
+              <input
+                className="admin-input"
+                type="date"
+                value={edit.date}
+                onChange={(e) => setEdit({ ...edit, date: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Time">
+              <input
+                className="admin-input"
+                type="time"
+                value={edit.time}
+                onChange={(e) => setEdit({ ...edit, time: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Capacity">
+              <input
+                className="admin-input"
+                type="number"
+                min={1}
+                value={edit.maxParticipants}
+                onChange={(e) => setEdit({ ...edit, maxParticipants: e.target.value })}
+              />
+            </FormField>
             <FormField label="Location label">
               <input
                 className="admin-input"
@@ -528,6 +616,29 @@ export function TripQuickDrawer({
                 className="admin-textarea"
                 value={edit.description}
                 onChange={(e) => setEdit({ ...edit, description: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Route summary" className="sm:col-span-2">
+              <textarea
+                className="admin-textarea"
+                value={edit.routeSummary}
+                onChange={(e) => setEdit({ ...edit, routeSummary: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Vehicle requirements" className="sm:col-span-2">
+              <textarea
+                className="admin-textarea"
+                value={edit.vehicleRequirements}
+                onChange={(e) =>
+                  setEdit({ ...edit, vehicleRequirements: e.target.value })
+                }
+              />
+            </FormField>
+            <FormField label="Instructions" className="sm:col-span-2">
+              <textarea
+                className="admin-textarea"
+                value={edit.instructions}
+                onChange={(e) => setEdit({ ...edit, instructions: e.target.value })}
               />
             </FormField>
             <div className="sm:col-span-2">

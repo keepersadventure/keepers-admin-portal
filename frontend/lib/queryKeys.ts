@@ -65,6 +65,8 @@ export const queryKeys = {
     announcements: () => ["content", "announcements"] as const,
     documents: () => ["content", "documents"] as const,
     settings: () => ["content", "settings"] as const,
+    website: () => ["content", "website"] as const,
+    websiteSection: (section: string) => ["content", "website", section] as const,
   },
   academy: {
     all: ["academy"] as const,
@@ -107,4 +109,5 @@ export const TAG_TO_QUERY_PREFIXES: Record<string, readonly (readonly string[])[
   academy: [queryKeys.academy.all],
   events: [queryKeys.events.all],
   settings: [queryKeys.content.settings(), queryKeys.ratings.criteria()],
+  website: [queryKeys.content.website()],
 };
