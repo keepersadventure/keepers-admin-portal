@@ -29,7 +29,7 @@ export default function PrivacyPolicyPage() {
       }}
     >
       <article style={{ maxWidth: 640, margin: "0 auto" }}>
-        <BrandLogo variant="wordmark" tone="dark" height={20} />
+        <BrandLogo variant="wordmark" tone="dark" height={32} />
         <h1
           style={{
             margin: "1rem 0 0.5rem",

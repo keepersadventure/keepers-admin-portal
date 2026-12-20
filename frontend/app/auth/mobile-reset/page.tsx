@@ -100,7 +100,7 @@ export default function MobileResetBridgePage() {
       }}
     >
       <div style={{ maxWidth: 420, width: "100%", textAlign: "center" }}>
-        <BrandLogo variant="wordmark" tone="dark" height={20} />
+        <BrandLogo variant="wordmark" tone="dark" height={32} />
         <h1
           style={{
             margin: "1rem 0 0.75rem",

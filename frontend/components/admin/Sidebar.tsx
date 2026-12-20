@@ -109,7 +109,7 @@ export function Sidebar({
             </div>
           ) : (
             <>
-              <BrandLogo variant="wordmark" tone="dark" height={22} />
+              <BrandLogo variant="wordmark" tone="dark" height={32} />
               <p className="mt-2 text-[0.65rem] tracking-[0.22em] uppercase text-keepers-stone">
                 Admin
               </p>

@@ -1,6 +1,6 @@
 /**
  * Central Keepers Adventures brand asset registry (Admin Portal).
- * Mirrors mobile assets/brand — light = white mark, dark = black mark.
+ * Archive lockup — light = white mark, dark = black mark.
  */
 
 export type BrandVariant = "complete" | "emblem" | "wordmark";
@@ -8,9 +8,9 @@ export type BrandTone = "light" | "dark";
 
 /** width / height from brand-meta.json */
 export const BRAND_ASPECT: Record<BrandVariant, number> = {
-  complete: 1.2083,
-  emblem: 1.0104,
-  wordmark: 6.9363,
+  complete: 4.0115,
+  emblem: 1,
+  wordmark: 4.0115,
 };
 
 export const BRAND_PATHS: Record<
@@ -18,16 +18,16 @@ export const BRAND_PATHS: Record<
   Record<"light" | "dark", string>
 > = {
   complete: {
-    light: "/brand/logo-complete-light.png",
-    dark: "/brand/logo-complete-dark.png",
+    light: "/brand/logo-light.png",
+    dark: "/brand/logo-dark.png",
   },
   emblem: {
-    light: "/brand/logo-emblem-light.png",
-    dark: "/brand/logo-emblem-dark.png",
+    light: "/brand/app-icon.png",
+    dark: "/brand/app-icon.png",
   },
   wordmark: {
-    light: "/brand/logo-wordmark-light.png",
-    dark: "/brand/logo-wordmark-dark.png",
+    light: "/brand/logo-light.png",
+    dark: "/brand/logo-dark.png",
   },
 };
 

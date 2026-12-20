@@ -60,7 +60,7 @@ export default function LoginPage() {
         />
 
         <div className="relative z-[1] px-12 py-14">
-          <BrandLogo variant="complete" tone="dark" height={96} />
+          <BrandLogo variant="complete" tone="dark" height={56} />
           <h1 className="font-display mt-8 max-w-md text-5xl leading-[1.05] text-[var(--keepers-ivory)]">
             The club desk for routes, members, and Rangers.
           </h1>
@@ -77,7 +77,7 @@ export default function LoginPage() {
           <BrandLogo
             variant="wordmark"
             tone="dark"
-            height={24}
+            height={32}
             className="md:hidden"
           />
           <h2 className="font-display mt-6 text-4xl text-[var(--keepers-ivory)] md:mt-0">

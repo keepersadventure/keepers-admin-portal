@@ -62,7 +62,7 @@ const env = {
   /** Absolute HTTPS URL to official light logo (for dark email backgrounds). */
   emailLogoUrl:
     required('EMAIL_LOGO_URL') ||
-    'https://keepers-admin-portal.vercel.app/brand/logo-complete-light.png',
+    'https://keepers-admin-portal.vercel.app/brand/logo-light.png',
   /** Deep link or store URL shown as the Explore CTA when set. */
   emailAppAccessUrl: required('EMAIL_APP_ACCESS_URL') || 'keepers://home',
 };

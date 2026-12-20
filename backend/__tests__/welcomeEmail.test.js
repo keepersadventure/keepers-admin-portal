@@ -204,7 +204,7 @@ require.cache[envPath] = {
       resendApiKey: null,
       emailFrom: 'Keepers Adventures <noreply@example.com>',
       emailReplyTo: null,
-      emailLogoUrl: 'https://example.com/brand/logo-complete-light.png',
+      emailLogoUrl: 'https://example.com/brand/logo-light.png',
       emailAppAccessUrl: 'keepers://home',
     },
   },
@@ -233,13 +233,13 @@ describe('welcome email template', () => {
       membershipNumber: 'K-0042',
       membershipRole: 'Pre-Ranger',
       appAccessUrl: 'keepers://home',
-      logoUrl: 'https://example.com/brand/logo-complete-light.png',
+      logoUrl: 'https://example.com/brand/logo-light.png',
     });
     assert.equal(built.subject, 'Welcome to Keepers Adventures');
     assert.match(built.html, /Alex Ranger/);
     assert.match(built.html, /K-0042/);
     assert.match(built.html, /Pre-Ranger/);
-    assert.match(built.html, /logo-complete-light\.png/);
+    assert.match(built.html, /logo-light\.png/);
     assert.match(built.html, /keepers:\/\/home/);
     assert.match(built.html, /Your membership is now active/);
     assert.match(built.text, /Hey Alex Ranger/);

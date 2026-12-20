@@ -6,7 +6,7 @@ import {
   type BrandVariant,
 } from "@/lib/brand";
 
-/** Official Keepers brand mark — same assets as the mobile app. */
+/** Official Keepers archive brand mark — same assets as the mobile app. */
 export function BrandLogo({
   variant = "complete",
   tone = "dark",

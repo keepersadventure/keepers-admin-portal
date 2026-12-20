@@ -107,7 +107,7 @@ export default function DeleteAccountVerifyPage() {
       }}
     >
       <div style={{ maxWidth: 480, width: "100%" }}>
-        <BrandLogo variant="wordmark" tone="dark" height={20} />
+        <BrandLogo variant="wordmark" tone="dark" height={32} />
         <h1
           style={{
             margin: "1rem 0 0.75rem",
