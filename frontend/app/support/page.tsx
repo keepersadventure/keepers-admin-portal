@@ -14,7 +14,7 @@ const INSTAGRAM_URL = "https://www.instagram.com/keepersadventure/";
 
 /**
  * Public App Store / Play Store support landing page (no auth).
- * Support URL: https://keepers-admin-portal.vercel.app/support
+ * Support URL: https://admin.keepersadventures.com/support
  */
 export default function SupportPage() {
   return (

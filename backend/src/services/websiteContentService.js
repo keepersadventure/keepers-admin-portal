@@ -57,7 +57,7 @@ function parseStored(value) {
 function emptyRecord(section) {
   return {
     status: 'unpublished',
-    draft: { ...WEBSITE_CONTENT_DEFAULTS[section] },
+    draft: mergeSectionValue(section, {}),
     published: null,
     updatedAt: null,
     publishedAt: null,
@@ -65,8 +65,19 @@ function emptyRecord(section) {
   };
 }
 
+function mergeSectionValue(section, value) {
+  const defaults = WEBSITE_CONTENT_DEFAULTS[section] || {};
+  const merged = { ...defaults, ...(value || {}) };
+  if (section === 'seo') {
+    merged.pages = {
+      ...(defaults.pages || {}),
+      ...((value && value.pages) || {}),
+    };
+  }
+  return merged;
+}
+
 function normalizeRecord(section, stored) {
-  const defaults = WEBSITE_CONTENT_DEFAULTS[section];
   if (!stored || typeof stored !== 'object') return emptyRecord(section);
   const status = ['draft', 'published', 'unpublished'].includes(stored.status)
     ? stored.status
@@ -75,8 +86,8 @@ function normalizeRecord(section, stored) {
       : 'draft';
   return {
     status,
-    draft: { ...defaults, ...(stored.draft || stored.published || {}) },
-    published: stored.published ? { ...defaults, ...stored.published } : null,
+    draft: mergeSectionValue(section, stored.draft || stored.published || {}),
+    published: stored.published ? mergeSectionValue(section, stored.published) : null,
     updatedAt: stored.updatedAt || null,
     publishedAt: stored.publishedAt || null,
     usingDefaults: false,

@@ -41,7 +41,7 @@ const env = {
   /** Public web deletion verify page (Supabase Auth redirect allow-list). */
   accountDeletionRedirectUrl:
     required('ACCOUNT_DELETION_REDIRECT_URL') ||
-    'https://keepers-admin-portal.vercel.app/delete-account/verify',
+    'https://admin.keepersadventures.com/delete-account/verify',
 
   /**
    * Transactional email (signup under-approval + welcome on Admin approval).
@@ -62,7 +62,7 @@ const env = {
   /** Absolute HTTPS URL to official light logo (for dark email backgrounds). */
   emailLogoUrl:
     required('EMAIL_LOGO_URL') ||
-    'https://keepers-admin-portal.vercel.app/brand/logo-light.png',
+    'https://admin.keepersadventures.com/brand/logo-light.png',
   /** Deep link or store URL shown as the Explore CTA when set. */
   emailAppAccessUrl: required('EMAIL_APP_ACCESS_URL') || 'keepers://home',
 };

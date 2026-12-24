@@ -14,7 +14,7 @@ const PRIVACY_EMAIL = "hello@keepersadventures.ae";
 
 /**
  * Public Privacy Policy for App Store / Play Store (no auth).
- * Privacy URL: https://keepers-admin-portal.vercel.app/privacy-policy
+ * Privacy URL: https://admin.keepersadventures.com/privacy-policy
  */
 export default function PrivacyPolicyPage() {
   return (

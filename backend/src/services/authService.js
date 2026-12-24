@@ -499,7 +499,7 @@ async function requestPasswordReset(email, redirectTo) {
   const target =
     redirectTo ||
     process.env.MOBILE_RESET_REDIRECT_URL ||
-    'https://keepers-admin-portal.vercel.app/auth/mobile-reset';
+    'https://admin.keepersadventures.com/auth/mobile-reset';
 
   // Always return the same message to avoid email enumeration.
   const generic = {

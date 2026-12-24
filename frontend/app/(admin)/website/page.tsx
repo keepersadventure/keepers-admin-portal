@@ -37,11 +37,17 @@ type WebsiteSection = {
 const SECTION_LABELS: Record<string, string> = {
   hero: "Homepage hero",
   philosophy: "Brand philosophy",
+  adventures: "Adventures",
+  past: "Past adventures",
   community: "Community",
   experience: "Experience",
+  academy: "Academy",
   garage: "Garage",
+  sponsors: "Sponsors",
   about: "About",
   contact: "Contact",
+  join: "Join adventure",
+  legal: "Legal pages",
   navigation: "Navigation",
   footer: "Footer",
   seo: "SEO",
@@ -160,7 +166,7 @@ export default function WebsiteCmsPage() {
         <ErrorBlock message={listQuery.error} />
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="glass-panel p-4">
           <p className="m-0 mb-3 text-[0.68rem] tracking-[0.14em] uppercase text-[var(--keepers-muted)]">
             Sections
@@ -314,6 +320,7 @@ function SectionFields({
     const body = Array.isArray(value.body) ? value.body.map(String) : [asString(value.body)];
     return (
       <>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
         <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
         <AreaField
           label="Body paragraphs (separate with a blank line)"
@@ -336,14 +343,54 @@ function SectionFields({
   }
 
   if (section === "community") {
+    const roles = Array.isArray(value.roles)
+      ? (value.roles as Array<{ title?: string; text?: string }>)
+      : [];
     return (
       <>
+        <TextField label="Homepage eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
         <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
         <AreaField label="Homepage body" value={asString(value.body)} onChange={(v) => onChange("body", v)} />
+        <MediaPicker label="Homepage image" bucket="gallery" value={asString(value.imageUrl)} onChange={(v) => onChange("imageUrl", v)} />
+        <TextField label="Image alt text" value={asString(value.imageAlt)} onChange={(v) => onChange("imageAlt", v)} />
+        <TextField label="Homepage CTA label" value={asString(value.ctaLabel)} onChange={(v) => onChange("ctaLabel", v)} />
+        <TextField label="Homepage CTA link" value={asString(value.ctaHref)} onChange={(v) => onChange("ctaHref", v)} />
+        <MediaPicker label="Fallback collage image 1" bucket="gallery" value={asString(value.collageImage1Url)} onChange={(v) => onChange("collageImage1Url", v)} />
+        <TextField label="Collage image 1 alt text" value={asString(value.collageImage1Alt)} onChange={(v) => onChange("collageImage1Alt", v)} />
+        <MediaPicker label="Fallback collage image 2" bucket="gallery" value={asString(value.collageImage2Url)} onChange={(v) => onChange("collageImage2Url", v)} />
+        <TextField label="Collage image 2 alt text" value={asString(value.collageImage2Alt)} onChange={(v) => onChange("collageImage2Alt", v)} />
+        <TextField label="Collage eyebrow" value={asString(value.collageEyebrow)} onChange={(v) => onChange("collageEyebrow", v)} />
+        <AreaField label="Collage headline" value={asString(value.collageHeadline)} onChange={(v) => onChange("collageHeadline", v)} />
+        <TextField label="Community page eyebrow" value={asString(value.pageEyebrow)} onChange={(v) => onChange("pageEyebrow", v)} />
         <AreaField label="Community page intro" value={asString(value.pageIntro)} onChange={(v) => onChange("pageIntro", v)} />
         <AreaField label="Privacy note" value={asString(value.privacyNote)} onChange={(v) => onChange("privacyNote", v)} />
-        <MediaPicker label="Image" bucket="gallery" value={asString(value.imageUrl)} onChange={(v) => onChange("imageUrl", v)} />
-        <TextField label="Image alt text" value={asString(value.imageAlt)} onChange={(v) => onChange("imageAlt", v)} />
+        {roles.map((item, index) => (
+          <div key={`role-${index}`} className="rounded-lg border border-white/10 p-4 space-y-3">
+            <TextField
+              label={`Role ${index + 1} title`}
+              value={item.title || ""}
+              onChange={(v) => {
+                const next = roles.map((row, i) => (i === index ? { ...row, title: v } : row));
+                onChange("roles", next);
+              }}
+            />
+            <AreaField
+              label={`Role ${index + 1} text`}
+              value={item.text || ""}
+              onChange={(v) => {
+                const next = roles.map((row, i) => (i === index ? { ...row, text: v } : row));
+                onChange("roles", next);
+              }}
+            />
+          </div>
+        ))}
+        <TextField label="Gallery heading" value={asString(value.galleryHeadline)} onChange={(v) => onChange("galleryHeadline", v)} />
+        <AreaField label="Gallery unavailable message" value={asString(value.galleryUnavailable)} onChange={(v) => onChange("galleryUnavailable", v)} />
+        <AreaField label="Gallery empty message" value={asString(value.galleryEmpty)} onChange={(v) => onChange("galleryEmpty", v)} />
+        <MediaPicker label="Community page app image" bucket="gallery" value={asString(value.appImageUrl)} onChange={(v) => onChange("appImageUrl", v)} />
+        <TextField label="App image alt text" value={asString(value.appImageAlt)} onChange={(v) => onChange("appImageAlt", v)} />
+        <TextField label="App panel headline" value={asString(value.appHeadline)} onChange={(v) => onChange("appHeadline", v)} />
+        <AreaField label="App panel body" value={asString(value.appBody)} onChange={(v) => onChange("appBody", v)} />
       </>
     );
   }
@@ -354,6 +401,7 @@ function SectionFields({
       : [];
     return (
       <>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
         <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
         <AreaField label="Supporting text" value={asString(value.support)} onChange={(v) => onChange("support", v)} />
         {items.map((item, index) => (
@@ -390,12 +438,20 @@ function SectionFields({
   if (section === "garage") {
     return (
       <>
+        <TextField label="Homepage eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
         <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
         <AreaField label="Homepage body" value={asString(value.body)} onChange={(v) => onChange("body", v)} />
+        <TextField label="Homepage CTA label" value={asString(value.ctaLabel)} onChange={(v) => onChange("ctaLabel", v)} />
+        <TextField label="Homepage CTA link" value={asString(value.ctaHref)} onChange={(v) => onChange("ctaHref", v)} />
+        <TextField label="Image overlay eyebrow" value={asString(value.overlayEyebrow)} onChange={(v) => onChange("overlayEyebrow", v)} />
+        <AreaField label="Image overlay headline" value={asString(value.overlayHeadline)} onChange={(v) => onChange("overlayHeadline", v)} />
+        <TextField label="Garage page eyebrow" value={asString(value.pageEyebrow)} onChange={(v) => onChange("pageEyebrow", v)} />
+        <TextField label="Garage page heading" value={asString(value.pageHeading)} onChange={(v) => onChange("pageHeading", v)} />
         <AreaField label="Garage page body" value={asString(value.pageBody)} onChange={(v) => onChange("pageBody", v)} />
         <MediaPicker label="Primary image" bucket="gallery" value={asString(value.imageUrl)} onChange={(v) => onChange("imageUrl", v)} />
-        <MediaPicker label="Secondary image" bucket="gallery" value={asString(value.secondaryImageUrl)} onChange={(v) => onChange("secondaryImageUrl", v)} />
         <TextField label="Image alt text" value={asString(value.imageAlt)} onChange={(v) => onChange("imageAlt", v)} />
+        <MediaPicker label="Secondary image" bucket="gallery" value={asString(value.secondaryImageUrl)} onChange={(v) => onChange("secondaryImageUrl", v)} />
+        <TextField label="Secondary image alt text" value={asString(value.secondaryImageAlt)} onChange={(v) => onChange("secondaryImageAlt", v)} />
       </>
     );
   }
@@ -403,9 +459,12 @@ function SectionFields({
   if (section === "about") {
     return (
       <>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
         <AreaField label="Title" value={asString(value.title)} onChange={(v) => onChange("title", v)} />
         <AreaField label="Mission" value={asString(value.mission)} onChange={(v) => onChange("mission", v)} />
+        <TextField label="Philosophy label" value={asString(value.philosophyLabel)} onChange={(v) => onChange("philosophyLabel", v)} />
         <AreaField label="Philosophy" value={asString(value.philosophy)} onChange={(v) => onChange("philosophy", v)} />
+        <TextField label="Region label" value={asString(value.regionLabel)} onChange={(v) => onChange("regionLabel", v)} />
         <AreaField label="Region" value={asString(value.region)} onChange={(v) => onChange("region", v)} />
         <TextField label="Closing" value={asString(value.closing)} onChange={(v) => onChange("closing", v)} />
         <MediaPicker label="Image" bucket="gallery" value={asString(value.imageUrl)} onChange={(v) => onChange("imageUrl", v)} />
@@ -417,14 +476,26 @@ function SectionFields({
   if (section === "contact") {
     return (
       <>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
         <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
         <AreaField label="Intro" value={asString(value.intro)} onChange={(v) => onChange("intro", v)} />
+        <TextField label="Form heading" value={asString(value.formHeading)} onChange={(v) => onChange("formHeading", v)} />
+        <TextField label="Name field label" value={asString(value.nameLabel)} onChange={(v) => onChange("nameLabel", v)} />
+        <TextField label="Email field label" value={asString(value.emailLabel)} onChange={(v) => onChange("emailLabel", v)} />
+        <TextField label="Topic field label" value={asString(value.topicLabel)} onChange={(v) => onChange("topicLabel", v)} />
+        <TextField label="Message field label" value={asString(value.messageLabel)} onChange={(v) => onChange("messageLabel", v)} />
+        <TextField label="Submit button label" value={asString(value.submitLabel)} onChange={(v) => onChange("submitLabel", v)} />
+        <AreaField label="Email draft note" value={asString(value.successNote)} onChange={(v) => onChange("successNote", v)} />
         <TextField label="Support email" value={asString(value.supportEmail)} onChange={(v) => onChange("supportEmail", v)} />
         <TextField label="Hello email" value={asString(value.helloEmail)} onChange={(v) => onChange("helloEmail", v)} />
         <TextField label="Instagram URL" value={asString(value.instagramUrl)} onChange={(v) => onChange("instagramUrl", v)} />
         <TextField label="Instagram handle" value={asString(value.instagramHandle)} onChange={(v) => onChange("instagramHandle", v)} />
+        <TextField label="Membership eyebrow" value={asString(value.membershipEyebrow)} onChange={(v) => onChange("membershipEyebrow", v)} />
         <TextField label="Membership title" value={asString(value.membershipTitle)} onChange={(v) => onChange("membershipTitle", v)} />
         <AreaField label="Membership body" value={asString(value.membershipBody)} onChange={(v) => onChange("membershipBody", v)} />
+        <TextField label="Support label" value={asString(value.supportLabel)} onChange={(v) => onChange("supportLabel", v)} />
+        <TextField label="General label" value={asString(value.generalLabel)} onChange={(v) => onChange("generalLabel", v)} />
+        <TextField label="Instagram label" value={asString(value.instagramLabel)} onChange={(v) => onChange("instagramLabel", v)} />
       </>
     );
   }
@@ -444,6 +515,8 @@ function SectionFields({
         />
         <TextField label="CTA label" value={asString(value.ctaLabel)} onChange={(v) => onChange("ctaLabel", v)} />
         <TextField label="CTA link" value={asString(value.ctaHref)} onChange={(v) => onChange("ctaHref", v)} />
+        <TextField label="Mobile menu label" value={asString(value.menuLabel)} onChange={(v) => onChange("menuLabel", v)} />
+        <TextField label="Skip to content label" value={asString(value.skipLabel)} onChange={(v) => onChange("skipLabel", v)} />
       </>
     );
   }
@@ -453,6 +526,8 @@ function SectionFields({
       <>
         <TextField label="Tagline" value={asString(value.tagline)} onChange={(v) => onChange("tagline", v)} />
         <TextField label="Closing" value={asString(value.closing)} onChange={(v) => onChange("closing", v)} />
+        <TextField label="Explore column label" value={asString(value.exploreLabel)} onChange={(v) => onChange("exploreLabel", v)} />
+        <TextField label="Connect column label" value={asString(value.connectLabel)} onChange={(v) => onChange("connectLabel", v)} />
         <AreaField label="App note" value={asString(value.appNote)} onChange={(v) => onChange("appNote", v)} />
         <TextField label="Copyright" value={asString(value.copyright)} onChange={(v) => onChange("copyright", v)} />
       </>
@@ -498,12 +573,169 @@ function SectionFields({
   if (section === "final") {
     return (
       <>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
         <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
         <AreaField label="Body" value={asString(value.body)} onChange={(v) => onChange("body", v)} />
         <TextField label="Primary CTA label" value={asString(value.primaryCtaLabel)} onChange={(v) => onChange("primaryCtaLabel", v)} />
         <TextField label="Primary CTA link" value={asString(value.primaryCtaHref)} onChange={(v) => onChange("primaryCtaHref", v)} />
         <TextField label="Secondary CTA label" value={asString(value.secondaryCtaLabel)} onChange={(v) => onChange("secondaryCtaLabel", v)} />
         <TextField label="Secondary CTA link" value={asString(value.secondaryCtaHref)} onChange={(v) => onChange("secondaryCtaHref", v)} />
+        <TextField label="App store note" value={asString(value.appNote)} onChange={(v) => onChange("appNote", v)} />
+      </>
+    );
+  }
+
+  if (section === "adventures") {
+    return (
+      <>
+        <TextField label="Homepage eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
+        <TextField label="Adventures page eyebrow" value={asString(value.pageEyebrow)} onChange={(v) => onChange("pageEyebrow", v)} />
+        <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
+        <AreaField label="Support text" value={asString(value.support)} onChange={(v) => onChange("support", v)} />
+        <AreaField label="Adventures page note" value={asString(value.pageNote)} onChange={(v) => onChange("pageNote", v)} />
+        <TextField label="Empty title" value={asString(value.emptyTitle)} onChange={(v) => onChange("emptyTitle", v)} />
+        <AreaField label="Empty message" value={asString(value.empty)} onChange={(v) => onChange("empty", v)} />
+        <TextField label="Filter empty title" value={asString(value.emptyFilterTitle)} onChange={(v) => onChange("emptyFilterTitle", v)} />
+        <AreaField label="Filter empty message" value={asString(value.emptyFilterMessage)} onChange={(v) => onChange("emptyFilterMessage", v)} />
+        <TextField label="Error title" value={asString(value.errorTitle)} onChange={(v) => onChange("errorTitle", v)} />
+        <AreaField label="Error message" value={asString(value.errorMessage)} onChange={(v) => onChange("errorMessage", v)} />
+        <TextField label="View all label" value={asString(value.viewAll)} onChange={(v) => onChange("viewAll", v)} />
+        <TextField label="View adventure label" value={asString(value.viewAdventure)} onChange={(v) => onChange("viewAdventure", v)} />
+        <TextField label="Join adventure label" value={asString(value.joinAdventure)} onChange={(v) => onChange("joinAdventure", v)} />
+        <TextField label="Search placeholder" value={asString(value.searchPlaceholder)} onChange={(v) => onChange("searchPlaceholder", v)} />
+        <TextField label="Filter button label" value={asString(value.filterLabel)} onChange={(v) => onChange("filterLabel", v)} />
+        <TextField label="Searching label" value={asString(value.searchingLabel)} onChange={(v) => onChange("searchingLabel", v)} />
+        <TextField label="All difficulties label" value={asString(value.allDifficultiesLabel)} onChange={(v) => onChange("allDifficultiesLabel", v)} />
+        <TextField label="Date TBA label" value={asString(value.dateTba)} onChange={(v) => onChange("dateTba", v)} />
+        <TextField label="Location TBA label" value={asString(value.locationTba)} onChange={(v) => onChange("locationTba", v)} />
+        <TextField label="Registration open label" value={asString(value.registrationOpen)} onChange={(v) => onChange("registrationOpen", v)} />
+        <TextField label="Registration full label" value={asString(value.registrationFull)} onChange={(v) => onChange("registrationFull", v)} />
+        <TextField label="Registration unavailable label" value={asString(value.registrationUnavailable)} onChange={(v) => onChange("registrationUnavailable", v)} />
+        <TextField label="Detail unavailable title" value={asString(value.detailUnavailableTitle)} onChange={(v) => onChange("detailUnavailableTitle", v)} />
+        <AreaField label="Detail unavailable body" value={asString(value.detailUnavailableBody)} onChange={(v) => onChange("detailUnavailableBody", v)} />
+        <TextField label="Back to adventures label" value={asString(value.backToAdventures)} onChange={(v) => onChange("backToAdventures", v)} />
+        <TextField label="About heading" value={asString(value.aboutHeading)} onChange={(v) => onChange("aboutHeading", v)} />
+        <TextField label="Route heading" value={asString(value.routeHeading)} onChange={(v) => onChange("routeHeading", v)} />
+        <TextField label="Requirements heading" value={asString(value.requirementsHeading)} onChange={(v) => onChange("requirementsHeading", v)} />
+        <TextField label="Safety heading" value={asString(value.safetyHeading)} onChange={(v) => onChange("safetyHeading", v)} />
+        <TextField label="Gallery heading" value={asString(value.galleryHeading)} onChange={(v) => onChange("galleryHeading", v)} />
+        <TextField label="Registration eyebrow" value={asString(value.registrationEyebrow)} onChange={(v) => onChange("registrationEyebrow", v)} />
+        <TextField label="Archive eyebrow" value={asString(value.archiveEyebrow)} onChange={(v) => onChange("archiveEyebrow", v)} />
+        <TextField label="Spaces available label" value={asString(value.spacesAvailable)} onChange={(v) => onChange("spacesAvailable", v)} />
+        <TextField label="Currently full label" value={asString(value.currentlyFull)} onChange={(v) => onChange("currentlyFull", v)} />
+        <TextField label="Not open label" value={asString(value.notOpen)} onChange={(v) => onChange("notOpen", v)} />
+        <TextField label="Already taken place label" value={asString(value.alreadyTakenPlace)} onChange={(v) => onChange("alreadyTakenPlace", v)} />
+        <AreaField label="Registration note" value={asString(value.registrationNote)} onChange={(v) => onChange("registrationNote", v)} />
+        <AreaField label="Archive note" value={asString(value.archiveNote)} onChange={(v) => onChange("archiveNote", v)} />
+        <TextField label="Become a Keeper label" value={asString(value.becomeKeeperLabel)} onChange={(v) => onChange("becomeKeeperLabel", v)} />
+        <TextField label="All adventures label" value={asString(value.allAdventuresLabel)} onChange={(v) => onChange("allAdventuresLabel", v)} />
+        <TextField label="Contact support label" value={asString(value.contactSupportLabel)} onChange={(v) => onChange("contactSupportLabel", v)} />
+        <TextField label="Contact support note" value={asString(value.contactSupportNote)} onChange={(v) => onChange("contactSupportNote", v)} />
+        <MediaPicker label="Fallback adventure cover" bucket="trips" value={asString(value.fallbackCoverUrl)} onChange={(v) => onChange("fallbackCoverUrl", v)} />
+      </>
+    );
+  }
+
+  if (section === "past") {
+    return (
+      <>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
+        <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
+        <AreaField label="Support text" value={asString(value.support)} onChange={(v) => onChange("support", v)} />
+        <AreaField label="Empty message" value={asString(value.empty)} onChange={(v) => onChange("empty", v)} />
+        <TextField label="Error title" value={asString(value.errorTitle)} onChange={(v) => onChange("errorTitle", v)} />
+        <AreaField label="Error message" value={asString(value.errorMessage)} onChange={(v) => onChange("errorMessage", v)} />
+        <TextField label="View adventure label" value={asString(value.viewAdventure)} onChange={(v) => onChange("viewAdventure", v)} />
+        <AreaField label="Fallback description" value={asString(value.fallbackDescription)} onChange={(v) => onChange("fallbackDescription", v)} />
+      </>
+    );
+  }
+
+  if (section === "academy") {
+    return (
+      <>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
+        <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
+        <AreaField label="Body" value={asString(value.body)} onChange={(v) => onChange("body", v)} />
+        <MediaPicker label="Homepage left image" bucket="gallery" value={asString(value.imageUrl)} onChange={(v) => onChange("imageUrl", v)} />
+        <TextField label="Homepage image alt text" value={asString(value.imageAlt)} onChange={(v) => onChange("imageAlt", v)} />
+        <MediaPicker label="Academy page image" bucket="gallery" value={asString(value.pageImageUrl)} onChange={(v) => onChange("pageImageUrl", v)} />
+        <TextField label="Academy page image alt text" value={asString(value.pageImageAlt)} onChange={(v) => onChange("pageImageAlt", v)} />
+        <TextField label="Image badge eyebrow" value={asString(value.badgeEyebrow)} onChange={(v) => onChange("badgeEyebrow", v)} />
+        <AreaField label="Image badge body" value={asString(value.badgeBody)} onChange={(v) => onChange("badgeBody", v)} />
+        <TextField label="Explore Academy label" value={asString(value.exploreLabel)} onChange={(v) => onChange("exploreLabel", v)} />
+        <TextField label="Homepage empty title" value={asString(value.emptyTitle)} onChange={(v) => onChange("emptyTitle", v)} />
+        <AreaField label="Empty message" value={asString(value.empty)} onChange={(v) => onChange("empty", v)} />
+        <TextField label="Academy page empty title" value={asString(value.pageEmptyTitle)} onChange={(v) => onChange("pageEmptyTitle", v)} />
+        <TextField label="Error title" value={asString(value.errorTitle)} onChange={(v) => onChange("errorTitle", v)} />
+        <AreaField label="Error message" value={asString(value.errorMessage)} onChange={(v) => onChange("errorMessage", v)} />
+        <TextField label="Lessons note" value={asString(value.lessonsNote)} onChange={(v) => onChange("lessonsNote", v)} />
+        <TextField label="Manual fallback label" value={asString(value.manualFallbackLabel)} onChange={(v) => onChange("manualFallbackLabel", v)} />
+      </>
+    );
+  }
+
+  if (section === "sponsors") {
+    return (
+      <>
+        <TextField label="Homepage eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
+        <TextField label="Headline" value={asString(value.headline)} onChange={(v) => onChange("headline", v)} />
+        <TextField label="View all label" value={asString(value.viewAllLabel)} onChange={(v) => onChange("viewAllLabel", v)} />
+        <TextField label="Homepage empty title" value={asString(value.emptyTitle)} onChange={(v) => onChange("emptyTitle", v)} />
+        <AreaField label="Empty message" value={asString(value.empty)} onChange={(v) => onChange("empty", v)} />
+        <TextField label="Sponsors page eyebrow" value={asString(value.pageEyebrow)} onChange={(v) => onChange("pageEyebrow", v)} />
+        <AreaField label="Sponsors page intro" value={asString(value.pageIntro)} onChange={(v) => onChange("pageIntro", v)} />
+        <TextField label="Sponsors page empty title" value={asString(value.pageEmptyTitle)} onChange={(v) => onChange("pageEmptyTitle", v)} />
+        <TextField label="Error title" value={asString(value.errorTitle)} onChange={(v) => onChange("errorTitle", v)} />
+        <AreaField label="Error message" value={asString(value.errorMessage)} onChange={(v) => onChange("errorMessage", v)} />
+        <TextField label="Visit partner label" value={asString(value.visitLabel)} onChange={(v) => onChange("visitLabel", v)} />
+        <p className="m-0 text-sm text-[var(--keepers-muted)]">
+          Partner logos and names are managed on the Sponsors page.
+        </p>
+      </>
+    );
+  }
+
+  if (section === "join") {
+    return (
+      <>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
+        <TextField label="Title" value={asString(value.title)} onChange={(v) => onChange("title", v)} />
+        <AreaField label="Body" value={asString(value.body)} onChange={(v) => onChange("body", v)} />
+        <TextField label="Open app label" value={asString(value.openApp)} onChange={(v) => onChange("openApp", v)} />
+        <TextField label="App Store label" value={asString(value.appStore)} onChange={(v) => onChange("appStore", v)} />
+        <TextField label="Play Store label" value={asString(value.playStore)} onChange={(v) => onChange("playStore", v)} />
+        <AreaField label="Desktop body" value={asString(value.desktopBody)} onChange={(v) => onChange("desktopBody", v)} />
+        <TextField label="Mobile opening message" value={asString(value.mobileOpening)} onChange={(v) => onChange("mobileOpening", v)} />
+        <AreaField label="Mobile fallback message" value={asString(value.mobileFallback)} onChange={(v) => onChange("mobileFallback", v)} />
+        <AreaField label="Deferred install note" value={asString(value.deferredUnavailable)} onChange={(v) => onChange("deferredUnavailable", v)} />
+        <AreaField label="Auth note" value={asString(value.authNote)} onChange={(v) => onChange("authNote", v)} />
+        <TextField label="Adventure ID label" value={asString(value.tripIdLabel)} onChange={(v) => onChange("tripIdLabel", v)} />
+        <TextField label="Past adventure title" value={asString(value.pastTitle)} onChange={(v) => onChange("pastTitle", v)} />
+        <AreaField label="Past adventure body" value={asString(value.pastBody)} onChange={(v) => onChange("pastBody", v)} />
+        <TextField label="Missing adventure title" value={asString(value.missingTitle)} onChange={(v) => onChange("missingTitle", v)} />
+        <AreaField label="Missing adventure body" value={asString(value.missingBody)} onChange={(v) => onChange("missingBody", v)} />
+        <TextField label="Back to adventures label" value={asString(value.backToAdventures)} onChange={(v) => onChange("backToAdventures", v)} />
+        <TextField label="View adventure label" value={asString(value.viewAdventure)} onChange={(v) => onChange("viewAdventure", v)} />
+        <AreaField label="Play Store unpublished note" value={asString(value.playStoreNote)} onChange={(v) => onChange("playStoreNote", v)} />
+      </>
+    );
+  }
+
+  if (section === "legal") {
+    return (
+      <>
+        <p className="m-0 text-sm text-[var(--keepers-muted)]">
+          Privacy Policy and Terms text are edited on the Documents page. These fields control the public legal page labels.
+        </p>
+        <TextField label="Eyebrow" value={asString(value.eyebrow)} onChange={(v) => onChange("eyebrow", v)} />
+        <TextField label="Privacy label" value={asString(value.privacyLabel)} onChange={(v) => onChange("privacyLabel", v)} />
+        <TextField label="Terms label" value={asString(value.termsLabel)} onChange={(v) => onChange("termsLabel", v)} />
+        <TextField label="Last updated label" value={asString(value.lastUpdatedLabel)} onChange={(v) => onChange("lastUpdatedLabel", v)} />
+        <TextField label="On this page label" value={asString(value.onThisPageLabel)} onChange={(v) => onChange("onThisPageLabel", v)} />
+        <TextField label="Privacy contact label" value={asString(value.privacyContactLabel)} onChange={(v) => onChange("privacyContactLabel", v)} />
+        <TextField label="Terms contact label" value={asString(value.termsContactLabel)} onChange={(v) => onChange("termsContactLabel", v)} />
+        <AreaField label="Unavailable message" value={asString(value.unavailableMessage)} onChange={(v) => onChange("unavailableMessage", v)} />
       </>
     );
   }

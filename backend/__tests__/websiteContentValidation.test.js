@@ -63,4 +63,28 @@ describe('websiteContentValidation', () => {
       (err) => err instanceof AppError && err.status === 400,
     );
   });
+
+  it('accepts default academy payload including homepage image', () => {
+    const result = validateSectionPayload('academy', WEBSITE_CONTENT_DEFAULTS.academy);
+    assert.equal(result.imageUrl, '/media/events/workshop.jpg');
+    assert.equal(result.headline, 'LEARN THE TERRAIN. MASTER THE ADVENTURE.');
+  });
+
+  it('accepts every default section payload', () => {
+    const { SECTIONS } = require('../src/services/websiteContentValidation');
+    for (const section of SECTIONS) {
+      const result = validateSectionPayload(section, WEBSITE_CONTENT_DEFAULTS[section]);
+      assert.equal(typeof result, 'object');
+    }
+  });
+
+  it('fills missing community collage fields from defaults', () => {
+    const result = validateSectionPayload('community', {
+      headline: WEBSITE_CONTENT_DEFAULTS.community.headline,
+      body: WEBSITE_CONTENT_DEFAULTS.community.body,
+      imageUrl: WEBSITE_CONTENT_DEFAULTS.community.imageUrl,
+    });
+    assert.equal(result.appImageUrl, '/media/gallery/07-fossil.jpg');
+    assert.equal(result.roles.length, 3);
+  });
 });
