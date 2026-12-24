@@ -114,13 +114,14 @@ async function writeSetting(section, record, actor) {
     updatedAt: record.updatedAt,
     publishedAt: record.publishedAt,
   };
-  await query(
+  const res = await query(
     `INSERT INTO app_settings (key, value, description, updated_by)
      VALUES ($1, $2::jsonb, $3, $4)
      ON CONFLICT (key) DO UPDATE
        SET value = EXCLUDED.value,
            updated_by = EXCLUDED.updated_by,
-           updated_at = NOW()`,
+           updated_at = NOW()
+     RETURNING id`,
     [
       settingKey(section),
       JSON.stringify(payload),
@@ -128,6 +129,7 @@ async function writeSetting(section, record, actor) {
       actor.id,
     ],
   );
+  return res.rows[0]?.id || null;
 }
 
 async function listAdminSections(actor) {
@@ -169,12 +171,12 @@ async function saveDraft(section, payload, actor, req) {
     updatedAt: new Date().toISOString(),
     publishedAt: current.publishedAt,
   };
-  await writeSetting(key, next, actor);
+  const settingId = await writeSetting(key, next, actor);
   await writeAudit({
     actorId: actor.id,
     action: 'website.draft',
     entityType: 'app_settings',
-    entityId: settingKey(key),
+    entityId: settingId,
     metadata: { section: key },
     req,
   });
@@ -195,12 +197,12 @@ async function publishSection(section, payload, actor, req) {
     updatedAt: now,
     publishedAt: now,
   };
-  await writeSetting(key, next, actor);
+  const settingId = await writeSetting(key, next, actor);
   await writeAudit({
     actorId: actor.id,
     action: 'website.publish',
     entityType: 'app_settings',
-    entityId: settingKey(key),
+    entityId: settingId,
     metadata: { section: key },
     req,
   });
@@ -219,12 +221,12 @@ async function unpublishSection(section, actor, req) {
     updatedAt: new Date().toISOString(),
     publishedAt: current.publishedAt,
   };
-  await writeSetting(key, next, actor);
+  const settingId = await writeSetting(key, next, actor);
   await writeAudit({
     actorId: actor.id,
     action: 'website.unpublish',
     entityType: 'app_settings',
-    entityId: settingKey(key),
+    entityId: settingId,
     metadata: { section: key },
     req,
   });
