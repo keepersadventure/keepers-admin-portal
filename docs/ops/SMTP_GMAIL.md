@@ -68,8 +68,11 @@ HTTP response is not blocked if Gmail/SMTP is slow or blocked on the host.
 ## Production / Render (manual — not done by agents)
 
 1. Set `EMAIL_PROVIDER=smtp` and the SMTP / EMAIL_* variables in the Render service env UI.
-2. Redeploy or restart the API so `env` reloads.
-3. Confirm with `test-smtp.js` against a staging mirror, or approve a test member.
+2. Confirm the **web service instance type** is a paid compute plan. A paid Render account is not enough if this service is still Free: Free web services block outbound ports `465` and `587`, which shows up as `Connection timeout`.
+3. Redeploy or restart the API so `env` reloads.
+4. Confirm Render logs show `[boot] SMTP connection verified`, or approve a test member.
+
+The API forces IPv4 for Gmail SMTP and retries port `465` if `587` times out. On a paid Starter instance, a remaining `Connection timeout` is often IPv6 routing to `smtp.gmail.com`. If both ports still time out after this fix, switch `EMAIL_PROVIDER=resend` (HTTPS API on port 443).
 
 ## Rollback
 

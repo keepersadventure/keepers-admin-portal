@@ -539,6 +539,29 @@ async function retryWelcomeEmail(memberId, actor) {
   };
 }
 
+/** Retry pending/failed outbox rows after SMTP recoveries or process restarts. */
+async function retryFailedDeliveries({ limit = 20 } = {}) {
+  try {
+    const res = await query(
+      `SELECT id
+       FROM email_deliveries
+       WHERE status IN ('pending', 'failed')
+         AND attempt_count < $1
+       ORDER BY created_at ASC
+       LIMIT $2`,
+      [MAX_ATTEMPTS, Math.min(Math.max(Number(limit) || 20, 1), 50)],
+    );
+    const outcomes = [];
+    for (const row of res.rows) {
+      outcomes.push(await attemptDelivery(row.id));
+    }
+    return { attempted: outcomes.length, outcomes };
+  } catch (err) {
+    if (isMissingEmailOutbox(err)) return { attempted: 0, outcomes: [] };
+    throw err;
+  }
+}
+
 /** True when approval should trigger the one-time welcome email. */
 function shouldSendWelcomeOnApproval(previousStatus, nextStatus) {
   return (
@@ -558,6 +581,7 @@ module.exports = {
   enqueueSignupReceivedEmail,
   attemptDelivery,
   retryWelcomeEmail,
+  retryFailedDeliveries,
   getWelcomeEmailDelivery,
   resolveMembershipRoleLabel,
   buildWelcomePayload,

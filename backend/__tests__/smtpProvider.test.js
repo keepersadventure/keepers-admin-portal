@@ -33,6 +33,42 @@ describe('smtpProvider', () => {
     assert.match(result.error, /SMTP_HOST|not configured/i);
   });
 
+  it('forces IPv4 and retries port 465 after a 587 timeout', async () => {
+    const calls = [];
+    const provider = createSmtpProvider({
+      host: 'smtp.gmail.com',
+      port: 587,
+      user: 'notifications@keepersadventures.com',
+      pass: 'x',
+      from: 'Keepers Adventures <notifications@keepersadventures.com>',
+      createTransport: (options) => {
+        calls.push(options);
+        return {
+          async sendMail() {
+            if (options.port === 587) {
+              const err = new Error('Connection timeout');
+              err.code = 'ETIMEDOUT';
+              throw err;
+            }
+            return { messageId: 'smtp-465' };
+          },
+        };
+      },
+    });
+    const sent = await provider.send({
+      to: 'member@example.com',
+      subject: 'Test',
+      html: '<p>Hi</p>',
+      text: 'Hi',
+    });
+    assert.equal(sent.accepted, true);
+    assert.equal(sent.messageId, 'smtp-465');
+    assert.equal(calls[0].family, 4);
+    assert.equal(calls[0].port, 587);
+    assert.equal(calls[1].port, 465);
+    assert.equal(calls[1].secure, true);
+  });
+
   it('requires EMAIL_FROM', async () => {
     const provider = createSmtpProvider({
       host: 'smtp.gmail.com',

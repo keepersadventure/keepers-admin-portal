@@ -13,6 +13,11 @@ const routes = require('./routes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const { createChatSocketServer } = require('./realtime/chatSocket');
 const { initPresenceStore } = require('./services/presenceStore');
+const {
+  getEmailProvider,
+  getConfiguredEmailProviderName,
+} = require('./email/providers');
+const emailService = require('./services/emailService');
 
 const app = express();
 
@@ -84,6 +89,37 @@ async function start() {
   server.listen(env.port, '0.0.0.0', () => {
     console.log(`[boot] Keepers API + Socket.IO listening on 0.0.0.0:${env.port}`);
   });
+
+  startEmailMaintenance();
+}
+
+function startEmailMaintenance() {
+  const providerName = getConfiguredEmailProviderName();
+  if (providerName === 'smtp') {
+    const provider = getEmailProvider();
+    if (typeof provider.verify === 'function') {
+      provider
+        .verify()
+        .then((verified) => {
+          if (verified.ok) {
+            console.log('[boot] SMTP connection verified');
+          } else {
+            console.warn('[boot] SMTP verify failed:', verified.error || 'unknown');
+          }
+        })
+        .catch((err) => {
+          console.warn('[boot] SMTP verify error:', err?.message || 'unknown');
+        });
+    }
+  }
+
+  const retry = () =>
+    emailService.retryFailedDeliveries().catch((err) => {
+      console.warn('[email] outbox retry failed:', err?.message || 'unknown');
+    });
+
+  setTimeout(retry, 8_000).unref?.();
+  setInterval(retry, 5 * 60 * 1000).unref?.();
 }
 
 if (require.main === module) {

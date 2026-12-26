@@ -7,7 +7,7 @@
 const { getEmailProvider } = require('../email/providers');
 const { env } = require('../config/env');
 
-const SEND_TIMEOUT_MS = 15_000;
+const SEND_TIMEOUT_MS = 30_000;
 
 function sanitizeMailError(err) {
   return String(err?.message || err || 'send failed')
