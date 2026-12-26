@@ -103,8 +103,13 @@ function expandPlaceQueries(placeName) {
   };
 
   swapSpellings(name);
-  const primary = name.split(',')[0];
-  if (primary && primary !== name) swapSpellings(primary);
+  const parts = name
+    .split(',')
+    .map((part) => normalizeQuery(part))
+    .filter(Boolean);
+  for (const part of parts) {
+    if (part !== name) swapSpellings(part);
+  }
   return queries;
 }
 
@@ -188,14 +193,14 @@ function pickNominatimResult(results) {
   };
 }
 
-async function geocodeNominatim(name) {
+async function geocodeNominatim(name, countryCodes = 'ae') {
   const params = new URLSearchParams({
     q: name,
     format: 'json',
     limit: '5',
-    countrycodes: 'ae',
     addressdetails: '1',
   });
+  if (countryCodes) params.set('countrycodes', countryCodes);
   const payload = await fetchJson(
     `https://nominatim.openstreetmap.org/search?${params.toString()}`,
     { 'User-Agent': NOMINATIM_UA },
@@ -255,10 +260,15 @@ async function geocodePlace(placeName, opts = {}) {
       : normalizeQuery(opts.countryCode || DEFAULT_COUNTRY) || DEFAULT_COUNTRY;
 
   for (const query of expandPlaceQueries(name)) {
-    const nominatim = await geocodeNominatim(query);
+    const nominatim = await geocodeNominatim(query, 'ae');
     if (nominatim) return nominatim;
     const openMeteo = await geocodeOpenMeteo(query, countryCode);
     if (openMeteo) return openMeteo;
+  }
+
+  for (const query of expandPlaceQueries(name)) {
+    const worldwide = await geocodeNominatim(query, null);
+    if (worldwide) return worldwide;
   }
 
   return null;

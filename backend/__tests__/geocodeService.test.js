@@ -37,6 +37,13 @@ describe('geocodeService', () => {
     assert.ok(queries.includes('Jabal Yanas'));
   });
 
+  it('falls back to the city or emirate when the trail name is unknown', () => {
+    const queries = expandPlaceQueries('Pink Rock, Sharjah');
+    assert.ok(queries.includes('Pink Rock, Sharjah'));
+    assert.ok(queries.includes('Pink Rock'));
+    assert.ok(queries.includes('Sharjah'));
+  });
+
   it('prefers UAE results when available', () => {
     const hit = pickResult(
       [
