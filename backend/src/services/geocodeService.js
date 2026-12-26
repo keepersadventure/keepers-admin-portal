@@ -59,10 +59,16 @@ const UAE_LANDMARKS = [
     label: 'Hatta, Dubai',
   },
   {
-    keys: ['jebel jais', 'jebel jays'],
+    keys: ['jebel jais', 'jebel jays', 'jabal jais', 'jabal jays'],
     latitude: 25.955,
     longitude: 56.152,
     label: 'Jebel Jais, Ras Al Khaimah',
+  },
+  {
+    keys: ['jebel yanas', 'jabal yanas', 'jabel yanas'],
+    latitude: 25.7373981,
+    longitude: 56.1068814,
+    label: 'Jebel Yanas, Ras Al Khaimah',
   },
 ];
 
@@ -77,6 +83,29 @@ function normalizeKey(raw) {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function expandPlaceQueries(placeName) {
+  const name = normalizeQuery(placeName);
+  if (!name) return [];
+
+  const queries = [];
+  const add = (value) => {
+    const next = normalizeQuery(value);
+    if (next && !queries.includes(next)) queries.push(next);
+  };
+
+  const swapSpellings = (value) => {
+    add(value);
+    add(value.replace(/\bJebel\b/gi, 'Jabal'));
+    add(value.replace(/\bJabal\b/gi, 'Jebel'));
+    add(value.replace(/\bJabel\b/gi, 'Jabal'));
+  };
+
+  swapSpellings(name);
+  const primary = name.split(',')[0];
+  if (primary && primary !== name) swapSpellings(primary);
+  return queries;
 }
 
 function matchLandmark(placeName) {
@@ -225,15 +254,20 @@ async function geocodePlace(placeName, opts = {}) {
       ? null
       : normalizeQuery(opts.countryCode || DEFAULT_COUNTRY) || DEFAULT_COUNTRY;
 
-  const nominatim = await geocodeNominatim(name);
-  if (nominatim) return nominatim;
+  for (const query of expandPlaceQueries(name)) {
+    const nominatim = await geocodeNominatim(query);
+    if (nominatim) return nominatim;
+    const openMeteo = await geocodeOpenMeteo(query, countryCode);
+    if (openMeteo) return openMeteo;
+  }
 
-  return geocodeOpenMeteo(name, countryCode);
+  return null;
 }
 
 module.exports = {
   geocodePlace,
   normalizeQuery,
+  expandPlaceQueries,
   matchLandmark,
   pickResult: pickOpenMeteoResult,
   pickOpenMeteoResult,

@@ -4,6 +4,7 @@ const {
   normalizeQuery,
   pickResult,
   matchLandmark,
+  expandPlaceQueries,
 } = require('../src/services/geocodeService');
 
 describe('geocodeService', () => {
@@ -19,6 +20,21 @@ describe('geocodeService', () => {
     assert.equal(hit.source, 'landmark');
     assert.ok(Math.abs(hit.latitude - 24.84982) < 0.01);
     assert.ok(Math.abs(hit.longitude - 55.34503) < 0.01);
+  });
+
+  it('matches Jebel Yanas even when the trip uses the Jebel spelling', () => {
+    const hit = matchLandmark('Jebel Yanas, Ras Al Khaimah');
+    assert.ok(hit);
+    assert.equal(hit.source, 'landmark');
+    assert.ok(Math.abs(hit.latitude - 25.7373981) < 0.01);
+    assert.ok(Math.abs(hit.longitude - 56.1068814) < 0.01);
+  });
+
+  it('tries Jabal spelling when the trip stored Jebel', () => {
+    const queries = expandPlaceQueries('Jebel Yanas, Ras Al Khaimah');
+    assert.ok(queries.includes('Jebel Yanas, Ras Al Khaimah'));
+    assert.ok(queries.includes('Jabal Yanas, Ras Al Khaimah'));
+    assert.ok(queries.includes('Jabal Yanas'));
   });
 
   it('prefers UAE results when available', () => {
