@@ -20,6 +20,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Drawer } from "@/components/ui/Drawer";
 import { DrawerSkeleton } from "@/components/ui/Skeleton";
 import { ReputationPanel } from "@/components/members/ReputationPanel";
+import { MembershipLevelEditor } from "@/components/members/MembershipLevelEditor";
 
 type MemberProgressionDetail = {
   member?: {
@@ -66,6 +67,7 @@ type MemberProgressionDetail = {
   } | null;
   progression?: {
     currentLevel?: {
+      code?: string;
       name?: string;
       displayName?: string;
       stageLabel?: string;
@@ -680,6 +682,26 @@ export default function ProgressionPage() {
                 <p className="mt-2 mb-0 text-sm text-[var(--keepers-muted)]">
                   {detailProgression.currentLevel.description}
                 </p>
+              ) : null}
+              {selectedMemberId ? (
+                <div className="mt-4">
+                  <MembershipLevelEditor
+                    key={`${selectedMemberId}-${detailProgression?.currentLevel?.code || "none"}`}
+                    memberId={selectedMemberId}
+                    currentCode={detailProgression?.currentLevel?.code}
+                    currentRank={detailProgression?.currentLevel?.rank}
+                    currentLabel={
+                      detailProgression?.stageLabel ||
+                      detailProgression?.currentLevel?.stageLabel ||
+                      detailProgression?.currentLevel?.displayName ||
+                      detailProgression?.currentLevel?.name
+                    }
+                    compact
+                    onUpdated={async () => {
+                      await memberDetail.reload();
+                    }}
+                  />
+                </div>
               ) : null}
             </div>
 

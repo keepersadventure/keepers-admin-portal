@@ -3,7 +3,7 @@ const { AppError } = require('../utils/AppError');
 const { writeAudit } = require('./auditService');
 const { createNotification, notifyMany } = require('./notificationService');
 const { hasPermission } = require('../middleware/auth');
-const { clubRoleForLevelCode } = require('./progressionLevels');
+const { clubRoleForAssignedLevel } = require('./progressionLevels');
 
 async function listAdminUserIds() {
   const res = await query(
@@ -36,8 +36,12 @@ async function maybeCreateRolePromotionFromLevel(client, {
   toLevelCode,
   upgradeRequestId,
   toLevelId,
+  rankGroup = null,
+  allowSkip = false,
 }) {
-  const requestedRole = clubRoleForLevelCode(toLevelCode);
+  const requestedRole = clubRoleForAssignedLevel(toLevelCode, rankGroup, {
+    allowSkip,
+  });
   if (!requestedRole) return null;
 
   const roles = await getMemberRoleCodes(client, memberId);

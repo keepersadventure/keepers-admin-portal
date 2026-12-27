@@ -187,6 +187,20 @@ function clubRoleForLevelCode(code) {
   return ROLE_TRIGGER_LEVELS[code] || null;
 }
 
+/**
+ * Club role that should be requested after a driving-level change.
+ * Sequential upgrades only trigger at Pre-Ranger 1 / Ranger 1.
+ * Manual admin skips also trigger when the member lands anywhere in those ranks.
+ */
+function clubRoleForAssignedLevel(levelCode, rankGroup, { allowSkip = false } = {}) {
+  const trigger = clubRoleForLevelCode(levelCode);
+  if (trigger) return trigger;
+  if (!allowSkip) return null;
+  if (rankGroup === 'marshall') return 'marshall';
+  if (rankGroup === 'pre_marshall') return 'pre_marshall';
+  return null;
+}
+
 function isSignupAllowedLevelCode(code) {
   const resolved = resolveLevelCode(code);
   if (!resolved) return false;
@@ -233,6 +247,7 @@ module.exports = {
   minTripsToReachLevel,
   stageLabelForLevel,
   clubRoleForLevelCode,
+  clubRoleForAssignedLevel,
   isSignupAllowedLevelCode,
   resolveSignupLevelCode,
   signupLevelLabel,

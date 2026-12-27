@@ -17,13 +17,14 @@ import { EmptyBlock, ErrorBlock, LoadingBlock } from "@/components/ui/StateBlock
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ReputationPanel } from "@/components/members/ReputationPanel";
 import { SpecializationBadges } from "@/components/members/SpecializationBadges";
+import { MembershipLevelEditor } from "@/components/members/MembershipLevelEditor";
 import type { MarshallSpecialization } from "@/lib/types";
 
 function MemberDetailInner() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const queryClient = useQueryClient();
-  const { data, error, loading } = useAdminQuery(
+  const { data, error, loading, reload } = useAdminQuery(
     queryKeys.members.detail(id),
     (signal) => api.get<MemberDetail>(`/members/${id}`, { signal }),
     { staleTime: stale.operational },
@@ -292,6 +293,19 @@ function MemberDetailInner() {
         </section>
 
         <div className="space-y-6">
+          {data.status !== "deleted" ? (
+          <section className="glass-panel p-6">
+            <MembershipLevelEditor
+              key={`${data.id}-${data.membershipCode || "none"}`}
+              memberId={data.id}
+              currentCode={data.membershipCode}
+              currentRank={data.membershipRank}
+              currentLabel={data.membership}
+              onUpdated={() => reload()}
+            />
+          </section>
+          ) : null}
+
           {data.status !== "deleted" ? (
           <section className="glass-panel p-6">
             <h3 className="font-display m-0 text-xl">Membership status</h3>

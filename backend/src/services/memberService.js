@@ -6,6 +6,11 @@ const { presets: cachePresets } = require('./cacheInvalidationService');
 const { hasPermission } = require('../middleware/auth');
 const { getAdminClient } = require('../config/supabase');
 const { getStats } = require('./memberProgressService');
+const { resolveLevelCode } = require('./progressionLevels');
+const {
+  maybeCreateRolePromotionFromLevel,
+  notifyAdminsOfRolePromotion,
+} = require('./rolePromotionService');
 
 function membershipLabel(row) {
   return row.membership_display_name || row.membership_name || row.membership_code || null;
@@ -1263,11 +1268,174 @@ async function permanentlyDeleteMember(memberId, payload, actor, req) {
   };
 }
 
+function membershipLevelSummary(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.display_name || row.name || row.code,
+    rank: row.rank,
+    rankGroup: row.rank_group || null,
+  };
+}
+
+async function setMemberMembershipLevel(memberId, { levelCode, reason }, actor, req) {
+  if (!hasPermission(actor, 'members.manage')) {
+    throw new AppError(403, 'FORBIDDEN', 'Cannot manage member membership level');
+  }
+
+  const resolved = resolveLevelCode(levelCode);
+  if (!resolved) {
+    throw new AppError(400, 'INVALID_LEVEL', 'A valid membership level is required');
+  }
+
+  const notes = reason ? String(reason).trim().slice(0, 500) : null;
+  let change = null;
+  let rolePromotion = null;
+
+  await withTransaction(async (client) => {
+    const member = await client.query(
+      `SELECT id, membership_level_id
+       FROM member_profiles
+       WHERE id = $1 AND deleted_at IS NULL
+       FOR UPDATE`,
+      [memberId],
+    );
+    if (!member.rows[0]) {
+      throw new AppError(404, 'NOT_FOUND', 'Member not found');
+    }
+
+    const currentLevelId = member.rows[0].membership_level_id || null;
+    let currentLevel = null;
+    if (currentLevelId) {
+      const current = await client.query(
+        `SELECT id, code, name, display_name, rank, rank_group
+         FROM membership_levels WHERE id = $1`,
+        [currentLevelId],
+      );
+      currentLevel = current.rows[0] || null;
+    }
+
+    const target = await client.query(
+      `SELECT id, code, name, display_name, rank, rank_group, level_number
+       FROM membership_levels
+       WHERE code = $1 AND is_active = TRUE`,
+      [resolved],
+    );
+    if (!target.rows[0]) {
+      throw new AppError(400, 'INVALID_LEVEL', 'Membership level is not available');
+    }
+    const toLevel = target.rows[0];
+
+    if (currentLevelId && currentLevelId === toLevel.id) {
+      throw new AppError(
+        409,
+        'LEVEL_UNCHANGED',
+        'Member is already at this membership level',
+      );
+    }
+
+    await client.query(
+      `UPDATE member_profiles
+       SET membership_level_id = $1, last_progression_at = NOW(), updated_at = NOW()
+       WHERE id = $2`,
+      [toLevel.id, memberId],
+    );
+
+    const history = await client.query(
+      `INSERT INTO membership_history (
+         member_id, from_level_id, to_level_id, change_reason, changed_by
+       ) VALUES ($1,$2,$3,$4,$5)
+       RETURNING id`,
+      [memberId, currentLevelId, toLevel.id, 'admin_manual', actor.id],
+    );
+
+    await client.query(
+      `UPDATE membership_upgrade_requests
+       SET status = 'withdrawn',
+           reviewed_by = CASE
+             WHEN recommended_by = $1 THEN NULL
+             ELSE $1
+           END,
+           reviewed_at = NOW(),
+           decision_notes = $2,
+           updated_at = NOW()
+       WHERE member_id = $3 AND status = 'pending'`,
+      [
+        actor.id,
+        notes || 'Withdrawn because an admin set the membership level manually',
+        memberId,
+      ],
+    );
+
+    rolePromotion = await maybeCreateRolePromotionFromLevel(client, {
+      memberId,
+      toLevelCode: toLevel.code,
+      upgradeRequestId: null,
+      toLevelId: toLevel.id,
+      rankGroup: toLevel.rank_group,
+      allowSkip: true,
+    });
+
+    change = {
+      historyId: history.rows[0].id,
+      previousLevel: membershipLevelSummary(currentLevel),
+      level: membershipLevelSummary(toLevel),
+    };
+  });
+
+  await writeAudit({
+    actorId: actor.id,
+    action: 'member.membership_level',
+    entityType: 'member_profiles',
+    entityId: memberId,
+    metadata: {
+      previousLevel: change.previousLevel?.code || null,
+      level: change.level.code,
+      reason: notes,
+      rolePromotionId: rolePromotion?.id || null,
+    },
+    req,
+  });
+
+  const previousLabel = change.previousLevel?.name || 'no level';
+  const nextLabel = change.level.name;
+  await createNotification({
+    userId: memberId,
+    type: 'upgrade',
+    title: 'Driving level updated',
+    body: notes
+      ? `Your driving level is now ${nextLabel}. ${notes}`
+      : `Your driving level is now ${nextLabel}.`,
+    data: {
+      previousLevel: change.previousLevel?.code || null,
+      level: change.level.code,
+      screen: 'keepers://progress',
+    },
+    idempotencyKey: `membership.manual:${change.historyId}`,
+  });
+
+  if (rolePromotion) {
+    await notifyAdminsOfRolePromotion(rolePromotion);
+  }
+
+  cachePresets.member('member.membership_level');
+
+  return {
+    memberId,
+    previousLevel: change.previousLevel,
+    level: change.level,
+    previousLabel,
+    rolePromotionId: rolePromotion?.id || null,
+  };
+}
+
 module.exports = {
   listMembers,
   getMemberById,
   updateOwnProfile,
   setMemberStatus,
+  setMemberMembershipLevel,
   assignRole,
   removeRole,
   directory,

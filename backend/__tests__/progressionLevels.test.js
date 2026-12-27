@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   resolveLevelCode,
   clubRoleForLevelCode,
+  clubRoleForAssignedLevel,
   formatLevel,
   RANK_GROUP_LABELS,
   SIGNUP_LEVEL_CODES,
@@ -105,5 +106,25 @@ describe('progressionLevels', () => {
     assert.equal(resolveSignupLevelCode('').reason, 'LEVEL_REQUIRED');
     assert.equal(resolveSignupLevelCode('pre_marshall_2').reason, 'LEVEL_NOT_ALLOWED');
     assert.equal(resolveSignupLevelCode('marshall_1').reason, 'LEVEL_NOT_ALLOWED');
+  });
+
+  it('requests club roles for manual rank skips into Pre-Ranger or Ranger', () => {
+    assert.equal(
+      clubRoleForAssignedLevel('pre_marshall_1', 'pre_marshall'),
+      'pre_marshall',
+    );
+    assert.equal(clubRoleForAssignedLevel('pre_marshall_2', 'pre_marshall'), null);
+    assert.equal(
+      clubRoleForAssignedLevel('pre_marshall_2', 'pre_marshall', { allowSkip: true }),
+      'pre_marshall',
+    );
+    assert.equal(
+      clubRoleForAssignedLevel('marshall_3', 'marshall', { allowSkip: true }),
+      'marshall',
+    );
+    assert.equal(
+      clubRoleForAssignedLevel('advanced_plus_3', 'advanced_plus', { allowSkip: true }),
+      null,
+    );
   });
 });

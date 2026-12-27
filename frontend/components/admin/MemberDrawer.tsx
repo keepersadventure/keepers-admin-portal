@@ -18,6 +18,7 @@ import { FormField } from "@/components/ui/FormField";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PermanentDeleteMemberDialog } from "@/components/admin/PermanentDeleteMemberDialog";
 import { SpecializationBadges } from "@/components/members/SpecializationBadges";
+import { MembershipLevelEditor } from "@/components/members/MembershipLevelEditor";
 
 const QUICK_ROLES = [
   { code: "member", label: "Member" },
@@ -277,6 +278,23 @@ export function MemberDrawer({
                 {data.membership || "No membership level"}
               </span>
             </div>
+
+            {!isDeleted ? (
+              <MembershipLevelEditor
+                key={`${data.id}-${data.membershipCode || "none"}`}
+                memberId={data.id}
+                currentCode={data.membershipCode}
+                currentRank={data.membershipRank}
+                currentLabel={data.membership}
+                compact
+                onUpdated={async () => {
+                  if (!memberId) return;
+                  const next = await api.get<MemberDetail>(`/members/${memberId}`);
+                  setData(next);
+                  emitUpdated(next);
+                }}
+              />
+            ) : null}
 
             <dl className="detail-grid">
               <div>

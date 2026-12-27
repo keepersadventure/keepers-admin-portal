@@ -4,6 +4,11 @@ import type { NextConfig } from "next";
  * P1.1a — security headers while keeping Bearer+localStorage auth.
  * CSP allows Next.js / Tailwind / Supabase media without cookie cutover.
  */
+const localApiConnect =
+  process.env.NODE_ENV === "production"
+    ? ""
+    : " http://localhost:4000 http://127.0.0.1:4000 ws://localhost:4000 ws://127.0.0.1:4000";
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -15,7 +20,7 @@ const contentSecurityPolicy = [
   "font-src 'self' data:",
   "style-src 'self' 'unsafe-inline'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-  "connect-src 'self' https: wss:",
+  `connect-src 'self' https: wss:${localApiConnect}`,
   "worker-src 'self' blob:",
 ].join("; ");
 

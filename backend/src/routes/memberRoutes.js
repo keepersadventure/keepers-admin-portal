@@ -172,6 +172,23 @@ router.post(
 );
 
 router.post(
+  '/:id/membership-level',
+  requirePermission('members.manage'),
+  asyncHandler(async (req, res) => {
+    const data = await memberService.setMemberMembershipLevel(
+      req.params.id,
+      {
+        levelCode: req.body.levelCode || req.body.level || req.body.code,
+        reason: req.body.reason,
+      },
+      req.user,
+      req,
+    );
+    return ok(res, data, 'Membership level updated');
+  }),
+);
+
+router.post(
   '/:id/welcome-email/retry',
   requirePermission('members.manage'),
   asyncHandler(async (req, res) => {
