@@ -13,6 +13,11 @@ const {
 const { queueOutboundEmail, sendOutboundEmail } = require('./outboundMail');
 const { buildSignupReceivedEmail } = require('../email/templates/signupReceived');
 const { buildPasswordResetEmail } = require('../email/templates/passwordReset');
+const { env } = require('../config/env');
+const {
+  resolvePasswordResetRedirect,
+  applyPasswordResetRedirect,
+} = require('../utils/password-reset-redirect');
 
 async function getMembershipLevelByCode(code) {
   const res = await query(
@@ -496,10 +501,10 @@ async function requestPasswordReset(email, redirectTo) {
   const normalized = String(email || '')
     .trim()
     .toLowerCase();
-  const target =
-    redirectTo ||
-    process.env.MOBILE_RESET_REDIRECT_URL ||
-    'https://admin.keepersadventures.com/auth/mobile-reset';
+  const target = resolvePasswordResetRedirect(redirectTo, {
+    configuredUrl: env.mobileResetRedirectUrl,
+    nodeEnv: env.nodeEnv,
+  });
 
   // Always return the same message to avoid email enumeration.
   const generic = {
@@ -527,7 +532,7 @@ async function requestPasswordReset(email, redirectTo) {
           [normalized],
         );
         const mail = buildPasswordResetEmail({
-          resetUrl: data.properties.action_link,
+          resetUrl: applyPasswordResetRedirect(data.properties.action_link, target),
           memberName: profile.rows[0]?.first_name || 'Adventurer',
         });
         // Await with timeout (outboundMail). If Render SMTP is blocked, fall back.

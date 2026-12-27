@@ -42,6 +42,9 @@ const env = {
   accountDeletionRedirectUrl:
     required('ACCOUNT_DELETION_REDIRECT_URL') ||
     'https://admin.keepersadventures.com/delete-account/verify',
+  mobileResetRedirectUrl:
+    required('MOBILE_RESET_REDIRECT_URL') ||
+    'https://admin.keepersadventures.com/auth/mobile-reset',
 
   /**
    * Transactional email (signup under-approval + welcome on Admin approval).
