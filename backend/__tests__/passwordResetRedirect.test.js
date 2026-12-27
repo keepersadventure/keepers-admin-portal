@@ -24,11 +24,24 @@ describe('password reset redirect', () => {
     );
   });
 
-  it('keeps the allow-listed HTTPS bridge URL', () => {
+  it('keeps the live Admin Portal bridge URL', () => {
     assert.equal(
       resolvePasswordResetRedirect(DEFAULT_PASSWORD_RESET_REDIRECT, {
         nodeEnv: 'production',
       }),
+      DEFAULT_PASSWORD_RESET_REDIRECT,
+    );
+  });
+
+  it('rewrites the retired Vercel admin URL to the live domain', () => {
+    assert.equal(
+      resolvePasswordResetRedirect(
+        'https://keepers-admin-portal.vercel.app/auth/mobile-reset',
+        {
+          nodeEnv: 'production',
+          configuredUrl: 'https://keepers-admin-portal.vercel.app/auth/mobile-reset',
+        },
+      ),
       DEFAULT_PASSWORD_RESET_REDIRECT,
     );
   });
